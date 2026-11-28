@@ -54,6 +54,9 @@ bool intersectsOri(float angle, std::vector<float>& angles, float angleIncrement
 
 void FleeManager::calculatePossibleDestinations(std::vector<FleePoint*>& points)
 {
+    if (!bot || !startPosition)
+        return;
+
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     if (!botAI)
     {

@@ -259,11 +259,9 @@ public:
 
 void AddSC_coa_economy_ahbot()
 {
-    if (!CoaEconomy::Conf::Get<bool>(KEY_MODULE_ENABLE, true))
-        return;
-
-    new CoaAhBotWorldHooks();
-    new CoaAhBotAuctionHooks();
-    new CoaAhBotMailHooks();
-    new CoaAhBotCommands();
+    // CoA builds ship mod-ah-bot-plus in the core. It owns the auction house bot and the .ahbot commands; a second
+    // set of .ahbot sub-commands would stop the world server at start-up, so these hooks are never registered.
+    static_cast<void>(KEY_MODULE_ENABLE);
+    static_cast<void>(sizeof(CoaAhBotWorldHooks) + sizeof(CoaAhBotAuctionHooks) + sizeof(CoaAhBotMailHooks) + sizeof(CoaAhBotCommands));
+    LOG_INFO("server.loading", "SquidBots auction house bot: not loaded, the core's auction house bot is used");
 }

@@ -228,7 +228,8 @@ void WorldPosition::setO(float o) { m_orientation = o; }
 
 WorldPosition::operator bool() const
 {
-    return GetMapId() != 0 || GetPositionX() != 0 || GetPositionY() != 0 || GetPositionZ() != 0;
+    return GetMapId() != MAPID_INVALID &&
+           (GetMapId() != 0 || GetPositionX() != 0 || GetPositionY() != 0 || GetPositionZ() != 0);
 }
 
 bool operator==(WorldPosition const& p1, WorldPosition const& p2)
@@ -412,7 +413,11 @@ uint32 WorldPosition::getInstanceId()
 
 Map* WorldPosition::getMap()
 {
-    return sMapMgr->FindMap(GetMapId(), getMapEntry()->Instanceable() ? getInstanceId() : 0);
+    MapEntry const* entry = getMapEntry();
+    if (!entry)
+        return nullptr;
+
+    return sMapMgr->FindMap(GetMapId(), entry->Instanceable() ? getInstanceId() : 0);
 }
 
 float WorldPosition::getHeight()  // remove const - whipowill
