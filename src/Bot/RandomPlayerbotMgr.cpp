@@ -2107,6 +2107,9 @@ bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
     LOG_INFO("playerbots", "coa: {} is level {}, above the cap {} (highest real character + 3): re-rolled to {}",
              bot->GetName(), bot->GetLevel(), cap, level);
 
+    if (bot->IsMounted())
+        bot->Dismount();
+
     SetValue(bot, "level", level);
     PlayerbotFactory factory(bot, level);
     factory.Randomize(false);
@@ -4221,6 +4224,12 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
                      oldLevel, levelCap, levelCap);
         }
     }
+
+    // CoA home (#100): the level cap that follows the real players is applied here, as the bot logs in, so no bot
+    // is seen in the world above it. After a restart this is where nearly all the lowering happens; the idle pass
+    // in ProcessBot is the safety net.
+    if (IsRandomBot(bot) && !bot->InBattleground() && !bot->InArena() && GET_PLAYERBOT_AI(bot) && !InPlayersGroup(bot))
+        CoaHoldLevelCap(bot);
 
     // Once per bot for 2.0, a repair in place of a purge, which would lose the arena teams, ratings, PvP statistics
     // and achievements: a bot made by older versions loses the mounts and companions it piled up (1,224 on
