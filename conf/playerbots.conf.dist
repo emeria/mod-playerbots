@@ -977,6 +977,15 @@ AiPlayerbot.RandomBotMaxLevel = 60
 # Default: 0 (disabled)
 AiPlayerbot.SyncLevelWithPlayers = 0
 
+# With SyncLevelWithPlayers: level bands that must hold a minimum share of the random bots online,
+# as lower-upper:percent, comma separated. "1-20:40,21-40:40" keeps at least 40% of the bots at
+# level 1 to 20 and at least 40% at 21 to 40; the rest may be anywhere up to the level cap (the
+# highest real character's level + 3). A band is cut at the cap. A bot moves into a band that is
+# short as it logs in. Empty: no bands, bots only come down to the cap. `.reload config` applies it
+# to the next bot that logs in.
+# Default: "1-20:40,21-40:40"
+AiPlayerbot.CoaLevelBands = "1-20:40,21-40:40"
+
 # Concentrate randombots teleporting into level-appropriate open-world zones that hold a real
 # (non-GM) player. Falls back to normal teleporting behaviour when no player's zone matches.
 # Best paired with AiPlayerbot.SyncLevelWithPlayers.

@@ -19,6 +19,8 @@
 #include "CoaWorldLfgLevelRules.h"  // CoA World: bots near the player's level first
 #include "CoaWorldLfgRoleFillRules.h"  // CoA World: a bot made to fit a party's missing role
 #include "CoaFreshStartRules.h"  // CoA home: HumanAccount, for the level cap's survey
+#include "CoaLevelBandRules.h"  // CoA home: the level bands the random bots are spread over
+#include "Config.h"
 #include "AscensionRulesets.h"
 #include "BattlegroundUtils.h"
 #include "AiFactory.h"
@@ -2080,38 +2082,75 @@ uint32 RandomPlayerbotMgr::CoaLevelCap() const
     return std::min(maxLevel, std::max<uint32>(sPlayerbotAIConfig.randomBotMinLevel, real + 3));
 }
 
-// CoA home (#100): an idle random bot above the cap is re-rolled to a level just under it (cap - 5 .. cap), so the
-// players keep bots of their own level around. Self-found bots too: they keep the level they earn, and earned it
-// past the cap before the XP hook stopped them there. One bot per call; ProcessBot calls it inside the tick's
-// heavy-work budget.
+// CoA home (#100): keeps the random bots under the level cap and spread over the level bands of
+// AiPlayerbot.CoaLevelBands (CoaLevelBandRules.h; "1-20:40,21-40:40": at least 40% at 1-20, at least 40% at 21-40,
+// the rest anywhere up to the cap), so the world has bots at every level a player may be, new characters included.
+// Called as a bot logs in, where it is rebuilt before it is seen, and from ProcessBot for a bot above the cap.
+// Self-found bots too: they level by playing, which empties the low bands over time. A bot in a guild with real
+// players keeps its level unless it is above the cap. Returns whether the bot was rebuilt.
 bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
 {
     uint32 const cap = CoaLevelCap();
-    if (!cap || bot->GetLevel() <= cap)
+    if (!cap)
         return false;
 
-    uint32 const dkMin = sWorld->getIntConfig(CONFIG_START_HEROIC_PLAYER_LEVEL);
-    uint32 low = std::max<uint32>(sPlayerbotAIConfig.randomBotMinLevel, cap > 5 ? cap - 5 : 1);
-    uint32 high = cap;
-    if (bot->getClass() == CLASS_DEATH_KNIGHT)
-    {
-        low = std::max(low, dkMin);
-        high = std::max(high, dkMin);
-    }
-    low = std::min(low, high);
+    uint32 const level = bot->GetLevel();
+    uint32 const minLevel = sPlayerbotAIConfig.randomBotMinLevel;
+    uint32 const floorLevel = bot->getClass() == CLASS_DEATH_KNIGHT
+                                  ? std::max<uint32>(minLevel, sWorld->getIntConfig(CONFIG_START_HEROIC_PLAYER_LEVEL))
+                                  : minLevel;
 
-    uint32 const level = urand(low, high);
-    if (level >= bot->GetLevel())
+    // Read here, not cached: `.reload config` changes the bands for the next bot that logs in.
+    std::vector<CoaLevelBands::Band> const bands = CoaLevelBands::Clamp(
+        CoaLevelBands::Parse(sConfigMgr->GetOption<std::string>("AiPlayerbot.CoaLevelBands", "1-20:40,21-40:40")),
+        minLevel, cap);
+
+    if (level <= cap)
+    {
+        if (bands.empty())
+            return false;
+        PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+        if (botAI && botAI->IsInRealGuild())
+            return false;
+    }
+
+    std::vector<uint32> counts(bands.size(), 0);
+    uint32 total = 0;
+    bool counted = false;
+    for (auto const& [guid, other] : playerBots)
+    {
+        if (!other)
+            continue;
+        counted = counted || other == bot;
+        ++total;
+        int const band = CoaLevelBands::BandOf(bands, other->GetLevel());
+        if (band >= 0)
+            ++counts[band];
+    }
+    if (!counted)
+    {
+        ++total;
+        int const band = CoaLevelBands::BandOf(bands, level);
+        if (band >= 0)
+            ++counts[band];
+    }
+
+    CoaLevelBands::Move const move = CoaLevelBands::Decide(bands, counts, total, level, cap, floorLevel);
+    if (!move.move)
+        return false;
+
+    uint32 const newLevel = urand(move.lower, move.upper);
+    if (newLevel == level || (level > cap && newLevel > level))
         return false;  // a Death Knight is never made below its starting level
 
-    LOG_INFO("playerbots", "coa: {} is level {}, above the cap {} (highest real character + 3): re-rolled to {}",
-             bot->GetName(), bot->GetLevel(), cap, level);
+    LOG_INFO("playerbots", "coa: {} goes from level {} to {} (cap {}, bands {})", bot->GetName(), level, newLevel, cap,
+             bands.size());
 
     if (bot->IsMounted())
         bot->Dismount();
 
-    SetValue(bot, "level", level);
-    PlayerbotFactory factory(bot, level);
+    SetValue(bot, "level", newLevel);
+    PlayerbotFactory factory(bot, newLevel);
     factory.Randomize(false);
 
     if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
@@ -2124,7 +2163,6 @@ bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
     RandomTeleportForLevel(bot);
     return true;
 }
-
 void RandomPlayerbotMgr::ScheduleRandomize(uint32 bot, uint32 time) { SetEventValue(bot, "randomize", 1, time); }
 
 void RandomPlayerbotMgr::ScheduleTeleport(uint32 bot, uint32 time)
@@ -4225,9 +4263,8 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
         }
     }
 
-    // CoA home (#100): the level cap that follows the real players is applied here, as the bot logs in, so no bot
-    // is seen in the world above it. After a restart this is where nearly all the lowering happens; the idle pass
-    // in ProcessBot is the safety net.
+    // CoA home (#100): the level cap that follows the real players and the level bands are applied here, as the
+    // bot logs in, so no bot is seen changing level. The idle pass in ProcessBot is the safety net for the cap.
     if (IsRandomBot(bot) && !bot->InBattleground() && !bot->InArena() && GET_PLAYERBOT_AI(bot) && !InPlayersGroup(bot))
         CoaHoldLevelCap(bot);
 
