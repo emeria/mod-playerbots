@@ -689,6 +689,17 @@ void RandomBotLevelMgr::RunLevelBracketsDistribution()
 
     LoadSocialFriendList();
 
+    // CoA home (emeria/coa-home-server#100): no bracket above the random bot level cap (highest real character + 3).
+    // The brackets start again from the config every pass, so they follow the cap as it rises; a bracket wholly
+    // above it gets no bots and its share goes to the others. Bots already above the cap are re-rolled by
+    // RandomPlayerbotMgr::CoaHoldLevelCap.
+    _allianceRanges = sPlayerbotAIConfig.levelBracketsAlliance;
+    _hordeRanges = sPlayerbotAIConfig.levelBracketsHorde;
+    _randomBotMaxLevel = static_cast<uint8>(sPlayerbotAIConfig.randomBotMaxLevel);
+    if (uint32 const cap = sRandomPlayerbotMgr.CoaLevelCap())
+        _randomBotMaxLevel = static_cast<uint8>(std::min<uint32>(_randomBotMaxLevel, cap));
+    ClampAndBalanceBrackets();
+
     if (sPlayerbotAIConfig.levelBracketsDynamicDistribution)
     {
         // Calculate real player bracket counts.
