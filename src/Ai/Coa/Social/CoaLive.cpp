@@ -23,6 +23,8 @@
 #include "CoaImmersionRules.h"
 #include "CoaCleanWorld.h"
 #include "CoaLiveRules.h"
+#include "CoaChatFactsRules.h"
+#include "QuestDef.h"
 #include "CoaGroupEmoteRules.h"
 #include "CoaChanAskRules.h"
 #include "CoaGreetReplyRules.h"
@@ -183,6 +185,30 @@ Pacer pacer;
 std::unordered_map<uint64, Ring> botRings;
 std::unordered_map<std::string, Ring> channelRings;
 std::vector<Pending> liveQueue;
+CoaChatFacts::Memory saidMemory;  // what each bot said in public lately, with its facts (under liveLock)
+
+bool PublicChannel(uint8 channel)
+{
+    return channel == CH_GENERAL || channel == CH_TRADE || channel == CH_WORLD || channel == CH_LFG ||
+           channel == CH_GUILD;
+}
+
+// Under liveLock: a public line of the bot, kept with the quest it named for the whispers that follow.
+void RememberSaid(uint64 botKey, uint64 nowMs, std::string const& situation, std::string const& text,
+                  std::string const& fact, std::string const& lineText, std::map<std::string, std::string> const& values)
+{
+    CoaChatFacts::Said said{nowMs, situation, text, fact, "", ""};
+    if (std::string const quest = CoaChatFacts::QuestFactOf(fact, lineText); !quest.empty())
+    {
+        auto it = values.find(quest);
+        if (it != values.end())
+            said.quest = it->second;
+        it = values.find(quest + "zone");
+        if (it != values.end())
+            said.zone = it->second;
+    }
+    saidMemory.Remember(botKey, std::move(said));
+}
 
 Rng const rng{[](uint32_t lo, uint32_t hi) { return urand(lo, hi); }};
 
@@ -244,10 +270,66 @@ bool GroupHasRealPlayer(Player* bot)
     return false;
 }
 
+// An open-world quest for more than one player (a group or elite quest, not a dungeon's, a raid's or a PvP one).
+bool NeedsAGroup(Quest const* quest)
+{
+    switch (quest->GetType())
+    {
+        case QUEST_TYPE_PVP:
+        case QUEST_TYPE_RAID:
+        case QUEST_TYPE_DUNGEON:
+        case QUEST_TYPE_HEROIC:
+        case QUEST_TYPE_RAID_10:
+        case QUEST_TYPE_RAID_25:
+            return false;
+        default:
+            return quest->GetType() == QUEST_TYPE_ELITE || quest->GetSuggestedPlayers() > 1;
+    }
+}
+
+// The chat facts of the bot (CoaChatFacts): the quests of its log, as links with their zones, and whether it is at
+// the water. %groupquest only for a quest of the zone the bot is in while it has no group, so that "need one more
+// for %groupquest" can lead to the invite.
+void AddChatFacts(Player* bot, uint8 locale, std::map<std::string, std::string>& v)
+{
+    std::vector<Quest const*> open, group, done;
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+    {
+        uint32 const id = bot->GetQuestSlotQuestId(slot);
+        Quest const* quest = id ? sObjectMgr->GetQuestTemplate(id) : nullptr;
+        if (!quest)
+            continue;
+        QuestStatus const status = bot->GetQuestStatus(id);
+        if (status == QUEST_STATUS_COMPLETE)
+            done.push_back(quest);
+        else if (status == QUEST_STATUS_INCOMPLETE)
+        {
+            open.push_back(quest);
+            if (!bot->GetGroup() && NeedsAGroup(quest) && quest->GetZoneOrSort() == int32(bot->GetZoneId()))
+                group.push_back(quest);
+        }
+    }
+    auto name = [&](std::string const& key, std::vector<Quest const*> const& quests)
+    {
+        if (quests.empty())
+            return;
+        Quest const* quest = quests[urand(0, quests.size() - 1)];
+        v[key] = ChatHelper::FormatQuest(quest);
+        if (quest->GetZoneOrSort() > 0)
+            v[key + "zone"] = AreaName(uint32(quest->GetZoneOrSort()), locale);
+    };
+    name(CoaChatFacts::GROUP_QUEST, group);
+    name(CoaChatFacts::QUEST, open);
+    name(CoaChatFacts::QUEST_DONE, done);
+    if (CoaLive::IsFishing(bot))
+        v[CoaChatFacts::FISHING] = "1";
+}
+
 // What the placeholders can say about this moment. A placeholder left out skips the lines that use it.
 std::map<std::string, std::string> Values(Player* bot, Player* subject, Unit* boss, uint8 locale)
 {
     std::map<std::string, std::string> v;
+    AddChatFacts(bot, locale, v);
     if (subject)
         v["player"] = subject->GetName();
     v["zone"] = AreaName(bot->GetZoneId(), locale);
@@ -393,6 +475,9 @@ bool React(Player* bot, std::string const& situation, Player* subject, std::stri
 
     if (liveQueue.size() >= QUEUE_MAX)
         return false;
+    if (!text.empty() && (!opt.sayChannel.empty() ||
+                          (PublicChannel(channel) && !opt.sayNear && !opt.sayParty && !opt.sayWhisper)))
+        RememberSaid(botKey, nowMs, situation, text, pick.line->fact, pick.line->text, values);
     Pending p;
     p.dueMs = opt.now ? 0 : nowMs + TypingMs(*rule, text.size(), text.empty() ? 0 : MsPerChar(bot), rng);
     if (opt.dueAtMs)
@@ -1300,18 +1385,28 @@ void PlayThread(std::vector<Player*> const& bots, uint8 channel, std::string con
     if (cast.size() < thread->Speakers())
         return;
 
-    // Every step typed first: a placeholder that does not fill drops the whole conversation.
-    std::vector<std::pair<Player*, std::string>> said;
+    // Every step typed first: a placeholder that does not fill, or a claim its speaker cannot back, drops the whole
+    // conversation.
+    struct Step
+    {
+        Player* speaker;
+        std::string text;
+        ThreadStep const* step;
+        std::map<std::string, std::string> values;
+    };
+    std::vector<Step> said;
     for (ThreadStep const& step : thread->steps)
     {
         Player* speaker = cast[std::min<size_t>(step.speaker, cast.size()) - 1];
         Player* other = speaker == cast[0] ? cast[1] : cast[0];  // %player: the one answered
-        std::string text;
-        if (!Humanize(step.text, Values(speaker, other, nullptr, locale), current->SlangOf(locale),
-                      sPlayerbotAIConfig.coaLiveAbbrevChance, sPlayerbotAIConfig.coaLiveTypoChance,
-                      locale == LOCALE_frFR, rng, text))
+        std::map<std::string, std::string> values = Values(speaker, other, nullptr, locale);
+        if (!CoaChatFacts::Holds(step.fact, values))
             return;
-        said.emplace_back(speaker, std::move(text));
+        std::string text;
+        if (!Humanize(step.text, values, current->SlangOf(locale), sPlayerbotAIConfig.coaLiveAbbrevChance,
+                      sPlayerbotAIConfig.coaLiveTypoChance, locale == LOCALE_frFR, rng, text))
+            return;
+        said.push_back({speaker, std::move(text), &step, std::move(values)});
     }
 
     uint64 const nowMs = GameTime::GetGameTimeMS().count();
@@ -1322,14 +1417,16 @@ void PlayThread(std::vector<Player*> const& bots, uint8 channel, std::string con
         return;
     pacer.Said(firstKey, "night_thread", scope, channel, nowMs / 1000);
     uint64 due = nowMs;
-    for (auto& [speaker, text] : said)
+    for (Step& s : said)
     {
-        due += TypingMs(*rule, text.size(), MsPerChar(speaker), rng);
+        due += TypingMs(*rule, s.text.size(), MsPerChar(s.speaker), rng);
+        RememberSaid(s.speaker->GetGUID().GetRawValue(), nowMs, "night_thread", s.text, s.step->fact, s.step->text,
+                     s.values);
         Pending p;
         p.dueMs = due;
-        p.bot = speaker->GetGUID();
+        p.bot = s.speaker->GetGUID();
         p.channel = channel;
-        p.text = std::move(text);
+        p.text = std::move(s.text);
         liveQueue.push_back(std::move(p));
     }
 }
@@ -2215,6 +2312,20 @@ void PlayGuildEvents()
     }
 }
 
+// A chatter line that claims what the bot does gets the fact the claim needs (CoaChatFacts::Tag). 1 when it did.
+template <class LineOrStep>
+uint32 TagClaim(LineOrStep& line)
+{
+    CoaChatFacts::Tagged tagged = CoaChatFacts::Tag(line.text);
+    if (tagged.fact.empty())
+        return 0;
+    line.text = std::move(tagged.text);
+    line.fact = std::move(tagged.fact);
+    return 1;
+}
+
+uint32 TagClaim(Line& line) { return CoaChatFacts::Chatter(line.situation) ? TagClaim<Line>(line) : 0; }
+
 void Load()
 {
     // Off: nothing read at all, as before 3.0 (a database without the CoA Live tables starts the same).
@@ -2244,6 +2355,7 @@ void Load()
         return;
     }
     auto loaded = std::make_shared<Bank>();
+    uint32 claims = 0;
     if (QueryResult r = PlayerbotsDatabase.Query(
             "SELECT situation, chance_pct, delay_min_ms, delay_max_ms, bot_cd_s, scope_cd_s, scope_per_10min, "
             "need_player FROM playerbots_coa_live_rules"))
@@ -2278,6 +2390,7 @@ void Load()
             for (uint8 i = 0; i < ARCH_COUNT; ++i)
                 line.weight[i] = f[7 + i].Get<uint8>();
             line.rare = f[12].Get<uint8>() != 0;
+            claims += TagClaim(line);
             loaded->Add(std::move(line));
         } while (r->NextRow());
 
@@ -2339,18 +2452,26 @@ void Load()
                 uint8 const weight = f[11].Get<uint8>();
                 for (uint8 i = 0; i < ARCH_COUNT; ++i)
                     line.weight[i] = weight;
+                claims += TagClaim(line);
                 loaded->Add(std::move(line));
                 ++singles;
             } while (r->NextRow());
         for (auto& [key, t] : threads)
+        {
+            if (std::get<0>(key) == CH_GENERAL || std::get<0>(key) == CH_WORLD)
+                for (ThreadStep& step : t.steps)
+                    claims += TagClaim<ThreadStep>(step);
             if (std::get<0>(key) == CH_GENERAL || std::get<0>(key) == CH_WORLD || std::get<0>(key) == CH_PARTY)
                 loaded->threads[std::get<0>(key)][std::get<1>(key)].push_back(std::move(t));
+        }
         AddNightRules(*loaded);
         LOG_INFO("server.loading", ">> CoA Live night bank: {} lines, {} conversations", singles, threads.size());
     }
 
     LOG_INFO("server.loading", ">> CoA Live: {} lines, {} situations{}", loaded->LineCount(), loaded->rules.size(),
              sPlayerbotAIConfig.coaLiveEnable ? "" : " (off: AiPlayerbot.CoaLive.Enable = 0)");
+    LOG_INFO("server.loading", ">> CoA Live: {} chatter lines claim an activity, said only when the bot has it",
+             claims);
 
     std::lock_guard<std::mutex> guard(liveLock);
     // Each new version of the bank deletes and inserts its lines again: their ids change, the rings start over.
@@ -3018,6 +3139,43 @@ bool AnswersWhispers(PlayerbotAI* botAI, ObjectGuid from)
                         master && master->GetGUID() == from);
 }
 
+// The bot's answer about its own last claim (CoaChatFacts::Reply), whispered after a human typing delay; the
+// invite goes with Inviting. False when nothing could be said.
+static bool WhisperFact(Player* bot, Player* to, CoaChatFacts::Reply reply, CoaChatFacts::Said const* claim,
+                        Bank const& current)
+{
+    uint8 const locale = BotLocale();
+    bool const french = locale == LOCALE_frFR;
+    std::map<std::string, std::string> const values = CoaChatFacts::ReplyValues(claim);
+    std::vector<std::string> lines = CoaChatFacts::Lines(reply, french);
+    std::string text;
+    while (!lines.empty() && text.empty())
+    {
+        size_t const k = urand(0, lines.size() - 1);
+        if (!Humanize(lines[k], values, current.SlangOf(locale), sPlayerbotAIConfig.coaLiveAbbrevChance,
+                      sPlayerbotAIConfig.coaLiveTypoChance, french, rng, text))
+            text.clear();
+        lines.erase(lines.begin() + k);
+    }
+    if (text.empty())
+        return false;
+    Rule const* rule = current.RuleOf("wh_fallback");
+    Rule const typing = rule ? *rule : Rule{100, 1500, 4000, 0, 0, 0, true};
+    Pending p;
+    p.dueMs = GameTime::GetGameTimeMS().count() + TypingMs(typing, text.size(), MsPerChar(bot), rng);
+    p.bot = bot->GetGUID();
+    p.subject = to->GetGUID();
+    p.channel = CH_WHISPER;
+    p.text = std::move(text);
+    p.invite = reply == CoaChatFacts::Reply::Inviting;
+    p.asked = true;
+    std::lock_guard<std::mutex> guard(liveLock);
+    if (liveQueue.size() >= QUEUE_MAX)
+        return false;
+    liveQueue.push_back(std::move(p));
+    return true;
+}
+
 bool OnWhisper(Player* from, Player* to, std::string const& msg)
 {
     if (!Enabled() || !from || !to)
@@ -3120,6 +3278,33 @@ bool OnWhisper(Player* from, Player* to, std::string const& msg)
                 else if (React(to, "wh_offer_gone", from, scope, opt))
                     return ForgetOffer(to), true;
             }
+        }
+    }
+
+    // A whisper about what the bot just said in public: "which quest?" after "need one more for [quest]" gets that
+    // quest and its zone, "inv" the invite. A question about a claim the bot never made gets a plain "not sure what
+    // you mean", never an invented quest.
+    {
+        CoaChatFacts::Said claim;
+        bool claimed = false;
+        {
+            std::lock_guard<std::mutex> guard(liveLock);
+            if (CoaChatFacts::Said const* last =
+                    saidMemory.LastClaim(to->GetGUID().GetRawValue(), GameTime::GetGameTimeMS().count()))
+            {
+                claim = *last;
+                claimed = true;
+            }
+        }
+        CoaChatFacts::Ask const ask = CoaChatFacts::FollowUp(normalized, claimed ? &claim : nullptr);
+        if (ask != CoaChatFacts::Ask::None)
+        {
+            bool const canInvite = !to->GetGroup() && !from->GetGroup() && !to->GetMap()->Instanceable() &&
+                                   !to->IsInCombat() &&
+                                   std::abs(int32(to->GetLevel()) - int32(from->GetLevel())) <= 5;
+            CoaChatFacts::Reply const reply = CoaChatFacts::Answer(ask, claimed ? &claim : nullptr, canInvite);
+            if (WhisperFact(to, from, reply, claimed ? &claim : nullptr, *current))
+                return true;
         }
     }
 

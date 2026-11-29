@@ -61,6 +61,7 @@ struct Line
     uint8_t race = 0;   // night bank filters (0: any): the bot's race, class, zone
     uint8_t cls = 0;
     uint32_t zone = 0;
+    std::string fact;   // what the line claims the bot is doing (CoaChatFacts): drawn only when the values hold it
 };
 
 // The bot a line is drawn for (the night bank's filters).
@@ -551,6 +552,7 @@ struct ThreadStep
 {
     uint8_t speaker = 1;
     std::string text;
+    std::string fact;  // as Line::fact, for this step's speaker
 };
 
 struct Thread
@@ -699,6 +701,12 @@ inline Pick Draw(Bank const& bank, std::string const& situation, uint8_t locale,
             continue;
         if ((botRing && botRing->Has(line.id)) || (channelRing && channelRing->Has(line.id)))
             continue;
+        if (!line.fact.empty())
+        {
+            auto fact = values.find(line.fact);
+            if (fact == values.end() || fact->second.empty())
+                continue;
+        }
         pool.push_back(&line);
     }
 
