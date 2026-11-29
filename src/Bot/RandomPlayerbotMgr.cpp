@@ -1738,7 +1738,8 @@ struct LfgQueuedBot
 
 // CoaWorldLfgRoleFillRules: the first party that waited too long for a tank or a healer no queued bot near its levels
 // covers gets one free online random bot made to play the role. One per check: a rebuild is heavy for the world thread.
-// Returns the role made (None: no bot made) and, in madeTeam, the party's team.
+// Returns the role made, or the role of a free bot near the party that only needs to queue (None: neither) and, in
+// madeTeam, the party's team.
 CoaWorldLfgRoleFillRules::Role CoaMakeLfgRoleBot(std::vector<LfgWaitingParty> const& parties,
                                                  std::vector<LfgQueuedBot> const& queued,
                                                  std::unordered_map<ObjectGuid, time_t>& madeAt, time_t now,
@@ -1779,9 +1780,13 @@ CoaWorldLfgRoleFillRules::Role CoaMakeLfgRoleBot(std::vector<LfgWaitingParty> co
         }
         uint32 const levelGap = uint32(std::abs(int32(chosen->GetLevel()) - int32(party.member->GetLevel())));
         Fix const fix = FixFor({ fits, levelGap });
-        // Already of the role and near the party: "lfg role wanted" queues it by itself.
+        // Already of the role and near the party: "lfg role wanted" queues it once the team's need for the role is on
+        // (a bot of the role queued far from this party's levels may have turned it off).
         if (fix == Fix::None)
-            continue;
+        {
+            madeTeam = party.team;
+            return wanted;
+        }
 
         uint32 const oldLevel = chosen->GetLevel();
         std::string message;
