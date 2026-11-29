@@ -2082,7 +2082,8 @@ uint32 RandomPlayerbotMgr::CoaLevelCap() const
 
 // CoA home (#100): an idle random bot above the cap is re-rolled to a level just under it (cap - 5 .. cap), so the
 // players keep bots of their own level around. Self-found bots too: they keep the level they earn, and earned it
-// past the cap before the XP hook stopped them there. One bot per call, inside the tick's heavy-work budget.
+// past the cap before the XP hook stopped them there. One bot per call; ProcessBot calls it inside the tick's
+// heavy-work budget.
 bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
 {
     uint32 const cap = CoaLevelCap();
@@ -2102,9 +2103,6 @@ bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
     uint32 const level = urand(low, high);
     if (level >= bot->GetLevel())
         return false;  // a Death Knight is never made below its starting level
-
-    if (!HeavyAllowed())
-        return false;
 
     LOG_INFO("playerbots", "coa: {} is level {}, above the cap {} (highest real character + 3): re-rolled to {}",
              bot->GetName(), bot->GetLevel(), cap, level);
@@ -2424,8 +2422,13 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
     if (idleBot && InPlayersGroup(bot))
         return false;
 
-    if (idleBot && CoaHoldLevelCap(bot))
-        return true;
+    if (uint32 const cap = CoaLevelCap(); idleBot && cap && bot->GetLevel() > cap)
+    {
+        if (!HeavyAllowed())
+            return false;  // the budget of this tick is spent: a later one
+        if (CoaHoldLevelCap(bot))
+            return true;
+    }
 
     if (idleBot)
     {
