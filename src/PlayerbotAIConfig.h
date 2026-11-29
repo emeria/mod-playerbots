@@ -768,6 +768,8 @@ public:
     uint32 coaTrustRaidBoss = 100;  // AiPlayerbot.CoaTrust.RaidBoss: for a raid boss
     std::string coaTrustRanks = "0,100,500,1500,4000,10000";  // AiPlayerbot.CoaTrust.Ranks: where each rank starts
     bool coaLfgRolePriority = true;  // AiPlayerbot.CoaLfgRolePriority: a bot of the missing role queues first (3.2.1)
+    uint32 coaLfgRoleFillWaitSeconds = 30;      // AiPlayerbot.CoaLfgRoleFill.WaitSeconds: queue wait before a bot is made
+    uint32 coaLfgRoleFillCooldownSeconds = 60;  // AiPlayerbot.CoaLfgRoleFill.CooldownSeconds: per party, between made bots
     // ---- end of CoA Live ----
 
     // ---- CoA World (LoadCoaWorldConfig, CoaWorldConfig.cpp) ----
