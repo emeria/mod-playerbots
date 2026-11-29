@@ -162,6 +162,10 @@ public:
     bool IsRandomBot(Player* bot);
     // CoA World (CoA Monde session), density: this bot's time in the world ends now.
     void CoaRetireBot(uint32 bot);
+    // CoA home (emeria/coa-home-server#100), with SyncLevelWithPlayers: the highest level a random bot may have, the
+    // highest real character's level + 3 (database survey at the first tick, then online players each minute).
+    // 0 before the survey or with sync off: no cap.
+    uint32 CoaLevelCap() const;
     bool IsRandomBot(ObjectGuid::LowType bot);
     bool IsAddclassBot(Player* bot);
     bool IsAddclassBot(ObjectGuid::LowType bot);
@@ -375,6 +379,12 @@ private:
     std::unordered_map<uint32, BotEventCache> eventCache;
     std::unordered_set<uint32> currentBots;
     uint32 playersLevel;
+
+    // CoA home (#100): the level cap. Read from the map threads (the XP hook), written on the world thread.
+    void CoaSurveyRealLevels();
+    bool CoaHoldLevelCap(Player* bot);
+    std::atomic<uint32> coaRealMaxLevel{0};
+    bool coaRealLevelsSurveyed = false;
 
     // Account lists
     std::vector<uint32> rndBotTypeAccounts;             // Accounts marked as RNDbot (type 1)

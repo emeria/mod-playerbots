@@ -18,6 +18,7 @@
 #include "CoaWorldBots.h"  // CoA World: CoaWorldIsBotHeld, CoaWorldHearthInstead, CoaWorldDensityOrderAccounts
 #include "CoaWorldLfgLevelRules.h"  // CoA World: bots near the player's level first
 #include "CoaWorldLfgRoleFillRules.h"  // CoA World: a bot made to fit a party's missing role
+#include "CoaFreshStartRules.h"  // CoA home: HumanAccount, for the level cap's survey
 #include "AscensionRulesets.h"
 #include "BattlegroundUtils.h"
 #include "AiFactory.h"
@@ -386,6 +387,10 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
 
     if (sPlayerbotAIConfig.randomBotConcentrateInPlayerZone)
         UpdatePlayerZones();
+
+    // Before any bot is randomized: with no real player online yet the cap would otherwise be the starting level.
+    if (sPlayerbotAIConfig.syncLevelWithPlayers && !coaRealLevelsSurveyed)
+        CoaSurveyRealLevels();
 
     /*if (sPlayerbotAIConfig.enablePrototypePerformanceDiff)
     {
@@ -2007,11 +2012,116 @@ void RandomPlayerbotMgr::CheckPlayers()
         // if (player->GetSession()->GetSecurity() > SEC_PLAYER)
         //     continue;
 
-        if (player->GetLevel() > playersLevel)
+        // + 3 on both sides: comparing the bare level let the cap lag up to 3 levels behind the player.
+        if (player->GetLevel() + 3 > playersLevel)
             playersLevel = player->GetLevel() + 3;
+
+        // CoA home (#100): a real player who levels up moves the cap within the minute.
+        if (!IsRandomBot(player) && player->GetLevel() > coaRealMaxLevel.load(std::memory_order_relaxed))
+            coaRealMaxLevel.store(player->GetLevel(), std::memory_order_relaxed);
     }
 
+    if (uint32 const cap = CoaLevelCap())
+        playersLevel = std::max(playersLevel, cap);
+
     LOG_INFO("playerbots", "Max player level is {}, max bot level set to {}", playersLevel - 3, playersLevel);
+}
+
+// CoA home (#100): the highest level among the characters of human accounts that someone has played (play time above
+// 0, so the auction house seller and tool-made characters don't count). Game master accounts count: on a home server
+// the owner's own account is one. Runs once, on the world thread; CheckPlayers keeps it up to date afterwards.
+void RandomPlayerbotMgr::CoaSurveyRealLevels()
+{
+    coaRealLevelsSurveyed = true;
+
+    std::string const prefix =
+        sPlayerbotAIConfig.randomBotAccountPrefix.empty() ? "rndbot" : sPlayerbotAIConfig.randomBotAccountPrefix;
+    std::unordered_set<uint32> human;
+    if (QueryResult accounts =
+            LoginDatabase.Query("SELECT id, username, CAST(last_login IS NOT NULL AS UNSIGNED) FROM account"))
+    {
+        do
+        {
+            Field* f = accounts->Fetch();
+            uint32 const id = f[0].Get<uint32>();
+            if (!sPlayerbotAIConfig.IsInRandomAccountList(id) &&
+                CoaFreshStart::HumanAccount(f[1].Get<std::string>(), f[2].Get<uint64>() != 0, false, prefix,
+                                            sPlayerbotAIConfig.coaCatchUpServiceAccounts, true))
+                human.insert(id);
+        } while (accounts->NextRow());
+    }
+
+    uint32 best = 0;
+    if (QueryResult levels = CharacterDatabase.Query(
+            "SELECT account, MAX(level) FROM characters WHERE deleteDate IS NULL AND totaltime > 0 GROUP BY account"))
+    {
+        do
+        {
+            Field* f = levels->Fetch();
+            if (human.count(f[0].Get<uint32>()))
+                best = std::max<uint32>(best, f[1].Get<uint8>());
+        } while (levels->NextRow());
+    }
+
+    if (best > coaRealMaxLevel.load(std::memory_order_relaxed))
+        coaRealMaxLevel.store(best, std::memory_order_relaxed);
+
+    LOG_INFO("playerbots", "coa: highest real character is level {} ({} human accounts): random bots capped at {}",
+             best, human.size(), CoaLevelCap());
+}
+
+uint32 RandomPlayerbotMgr::CoaLevelCap() const
+{
+    uint32 const real = coaRealMaxLevel.load(std::memory_order_relaxed);
+    if (!sPlayerbotAIConfig.syncLevelWithPlayers || !real)
+        return 0;
+
+    uint32 const maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return std::min(maxLevel, std::max<uint32>(sPlayerbotAIConfig.randomBotMinLevel, real + 3));
+}
+
+// CoA home (#100): an idle random bot above the cap is re-rolled to a level just under it (cap - 5 .. cap), so the
+// players keep bots of their own level around. Self-found bots too: they keep the level they earn, and earned it
+// past the cap before the XP hook stopped them there. One bot per call, inside the tick's heavy-work budget.
+bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
+{
+    uint32 const cap = CoaLevelCap();
+    if (!cap || bot->GetLevel() <= cap)
+        return false;
+
+    uint32 const dkMin = sWorld->getIntConfig(CONFIG_START_HEROIC_PLAYER_LEVEL);
+    uint32 low = std::max<uint32>(sPlayerbotAIConfig.randomBotMinLevel, cap > 5 ? cap - 5 : 1);
+    uint32 high = cap;
+    if (bot->getClass() == CLASS_DEATH_KNIGHT)
+    {
+        low = std::max(low, dkMin);
+        high = std::max(high, dkMin);
+    }
+    low = std::min(low, high);
+
+    uint32 const level = urand(low, high);
+    if (level >= bot->GetLevel())
+        return false;  // a Death Knight is never made below its starting level
+
+    if (!HeavyAllowed())
+        return false;
+
+    LOG_INFO("playerbots", "coa: {} is level {}, above the cap {} (highest real character + 3): re-rolled to {}",
+             bot->GetName(), bot->GetLevel(), cap, level);
+
+    SetValue(bot, "level", level);
+    PlayerbotFactory factory(bot, level);
+    factory.Randomize(false);
+
+    if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+    {
+        botAI->Reset(true);
+        if (bot->GetGroup())
+            botAI->LeaveOrDisbandGroup();
+    }
+
+    RandomTeleportForLevel(bot);
+    return true;
 }
 
 void RandomPlayerbotMgr::ScheduleRandomize(uint32 bot, uint32 time) { SetEventValue(bot, "randomize", 1, time); }
@@ -2313,6 +2423,9 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
     // A recruit in a player's group keeps its level, gear and place (a raid's bots fell back from 60, a47).
     if (idleBot && InPlayersGroup(bot))
         return false;
+
+    if (idleBot && CoaHoldLevelCap(bot))
+        return true;
 
     if (idleBot)
     {
@@ -2994,9 +3107,11 @@ void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
         maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
 
     // if lvl sync is enabled, max level is limited by online players lvl
+    // (CoA home #100: the surveyed cap when there is one, so a restart doesn't cap at the starting level.)
     if (sPlayerbotAIConfig.syncLevelWithPlayers)
         maxLevel = std::max(sPlayerbotAIConfig.randomBotMinLevel,
-                            std::min(playersLevel, sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)));
+                            std::min(CoaLevelCap() ? CoaLevelCap() : playersLevel,
+                                     sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)));
 
     uint32 minLevel = sPlayerbotAIConfig.randomBotMinLevel;
     if (bot->getClass() == CLASS_DEATH_KNIGHT)

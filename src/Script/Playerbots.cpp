@@ -445,8 +445,21 @@ public:
 
     void OnPlayerGiveXP(Player* player, uint32& amount, Unit* /*victim*/, uint8 /*xpSource*/) override
     {
+        if (!player)
+            return;
+
+        // CoA home (#100): a random bot stops earning experience at the level cap (highest real character + 3).
+        if (uint32 const cap = sRandomPlayerbotMgr.CoaLevelCap())
+        {
+            if (player->GetLevel() >= cap && player->GetSession()->IsBot() && sRandomPlayerbotMgr.IsRandomBot(player))
+            {
+                amount = 0;
+                return;
+            }
+        }
+
         // early return
-        if (sPlayerbotAIConfig.randomBotXPRate == 1.0 || !player)
+        if (sPlayerbotAIConfig.randomBotXPRate == 1.0)
             return;
 
         // no XP multiplier, when player is no bot.
