@@ -130,6 +130,8 @@ void PlayerbotAIConfig::LoadCoaLiveConfig()
     coaLiveCityPostMaxMinutes = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaLive.City.PostMaxMinutes", 60);
     coaMute = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaMute.Enable", true);
     coaLfgRolePriority = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLfgRolePriority", true, false);
+    coaLfgRoleFillWaitSeconds = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaLfgRoleFill.WaitSeconds", 30, false);
+    coaLfgRoleFillCooldownSeconds = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaLfgRoleFill.CooldownSeconds", 60, false);
     coaSelfFoundStarterWeapon = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaSelfFound.StarterWeapon", true);
     coaSelfFoundRolls = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaSelfFound.Rolls", true);
     coaSelfFoundRollLog = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaSelfFound.RollLog", false);
