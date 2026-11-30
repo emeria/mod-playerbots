@@ -54,6 +54,19 @@ bool OnWhisper(Player* from, Player* to, std::string const& msg);
 // The old free chat replies leave such whispers to the bank (PlayerbotAI::HearChat).
 bool AnswersWhispers(PlayerbotAI* botAI, ObjectGuid from);
 
+// AiPlayerbot.CoaLive.ItemQuestAnswers.Enable (coa-home-server#123): a real player links an item or a quest and asks
+// about it ("where do I find these", "any prereqs for this?"), and one bot answers from the server's own data.
+// AsksItemOrQuest: this /say, party or raid line is such a question, or a follow-up to one; CoA Live answers it, so
+// another module must not answer it too. Reads only.
+bool AsksItemOrQuest(Player* from, uint32 chatType, std::string const& msg);
+// A module that words answers itself (Playerbot Characters, with a language model) takes them here. Called on the
+// world thread with the bot that answers, the player, the chat type of the question (CHAT_MSG_SAY, CHAT_MSG_PARTY or
+// CHAT_MSG_WHISPER), the question and the facts as plain sentences. True: it will say the answer; false: CoA Live
+// says its own plain line.
+using ItemQuestPhraser = std::function<bool(Player* bot, Player* asker, uint32 chatType, std::string const& question,
+                                            std::string const& facts)>;
+void SetItemQuestPhraser(ItemQuestPhraser phraser);
+
 // AiPlayerbot.CoaLive.Chat.Enable (the launcher's "Bot chat" switch): false, no bot line is written. Other sessions
 // writing their own lines ask it too.
 bool ChatOn();

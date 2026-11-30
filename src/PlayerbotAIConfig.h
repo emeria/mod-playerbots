@@ -731,6 +731,7 @@ public:
     uint32 coaLiveGroupEmotesPerGroup;
     // Tank specializations bots play in normal dungeons only (AiPlayerbot.CoaTankNormalDungeonOnly).
     std::set<uint32> coaTankNormalDungeonOnly;
+    bool coaLiveItemQuestAnswers;  // AiPlayerbot.CoaLive.ItemQuestAnswers.Enable: a bot answers a question about a linked item or quest
     bool coaLiveChannelQuestions;  // AiPlayerbot.CoaLive.ChannelQuestions.Enable: a bot answers open questions in channels
     bool coaLivePlayerReplies;            // AiPlayerbot.CoaLive.PlayerReplies.Enable: bots answer what a player does
     bool coaLiveDungeonChat;              // AiPlayerbot.CoaLive.DungeonChat.Enable: the group's bots talk in a dungeon

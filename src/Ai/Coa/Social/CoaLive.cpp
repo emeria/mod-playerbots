@@ -24,6 +24,7 @@
 #include "CoaCleanWorld.h"
 #include "CoaLiveRules.h"
 #include "CoaChatFactsRules.h"
+#include "CoaItemAsk.h"
 #include "QuestDef.h"
 #include "CoaGroupEmoteRules.h"
 #include "CoaChanAskRules.h"
@@ -186,6 +187,10 @@ std::unordered_map<uint64, Ring> botRings;
 std::unordered_map<std::string, Ring> channelRings;
 std::vector<Pending> liveQueue;
 CoaChatFacts::Memory saidMemory;  // what each bot said in public lately, with its facts (under liveLock)
+// AiPlayerbot.CoaLive.ItemQuestAnswers.Enable: the item or quest each bot last linked, and what each real player last
+// asked about (CoaItemAskRules.h). Under liveLock.
+CoaItemAsk::Recent<CoaItemAsk::Link> botLinks;
+CoaItemAsk::Recent<CoaItemAsk::Topic> itemTopics;
 
 bool PublicChannel(uint8 channel)
 {
@@ -678,6 +683,14 @@ void Play(Due isDue)
             else if (EmotesTextEntry const* em = sEmotesTextStore.LookupEntry(p.emote); em && em->textid)
                 bot->HandleEmoteCommand(em->textid);
         }
+
+        // An item or a quest the bot links is what a "whats that for" right after is about (CoaItemAsk).
+        if (parts.text && !p.text.empty())
+            if (std::vector<CoaItemAsk::Link> const links = CoaItemAsk::LinksOf(p.text); !links.empty())
+            {
+                std::lock_guard<std::mutex> guard(liveLock);
+                botLinks.Set(bot->GetGUID().GetRawValue(), links.front(), GameTime::GetGameTimeMS().count());
+            }
 
         if (parts.text && !p.text.empty() && !p.sayChannel.empty())
             SayInNamedChannel(bot, p.sayChannel, p.text);
@@ -2157,6 +2170,240 @@ void AnswerChannelQuestions()
     }
 }
 
+// ---------------------------------------------------------------- item and quest answers (coa-home-server#123)
+
+// AiPlayerbot.CoaLive.ItemQuestAnswers.Enable: a real player links an item or a quest and asks about it, in party
+// chat, in /say, in a public channel or by whisper to a random bot; one bot answers from the server's own data and
+// takes the follow-ups for 10 minutes (CoaItemAskRules.h). Heard by the chat hooks, answered by the world thread.
+enum : uint8 { ASK_WHISPER, ASK_PARTY, ASK_SAY, ASK_CHANNEL };
+struct ItemAsk
+{
+    ObjectGuid player;
+    ObjectGuid whisperTo;
+    uint8 origin = ASK_PARTY;
+    uint32 channelId = 0;
+    std::string channelName;
+    CoaItemAsk::Heard heard;
+    std::string msg;
+};
+std::vector<ItemAsk> itemAsks;                   // under liveLock
+std::unordered_map<uint64, uint64> itemAskLast;  // player -> its last question taken (game ms), world thread
+ItemQuestPhraser itemQuestPhraser;               // under liveLock
+
+bool ItemAnswersOn() { return ChatFeature(sPlayerbotAIConfig.coaLiveItemQuestAnswers); }
+
+// What a real player's line asks about an item or a quest; Kind::None for ordinary chat. Reads only, so every hook
+// that looks at the same line gets the same answer.
+CoaItemAsk::Heard DetectItemAsk(Player* player, std::string const& msg, Player* whisperTo)
+{
+    std::string lowered = CoaItemAsk::WithoutLinks(msg);
+    std::wstring wide;
+    if (Utf8toWStr(lowered, wide))
+    {
+        wstrToLower(wide);
+        WStrToUtf8(wide, lowered);
+    }
+    std::string const normalized = NormalizeWhisper(lowered);
+    uint64 const nowMs = GameTime::GetGameTimeMS().count();
+
+    // The bots of the talk: the whispered one, else the bots of the player's group.
+    std::vector<uint64> bots;
+    if (whisperTo)
+        bots.push_back(whisperTo->GetGUID().GetRawValue());
+    else if (Group* group = player->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* member = ref->GetSource(); member && member != player && GET_PLAYERBOT_AI(member))
+                bots.push_back(member->GetGUID().GetRawValue());
+
+    std::lock_guard<std::mutex> guard(liveLock);
+    CoaItemAsk::Topic const* topic = itemTopics.Get(player->GetGUID().GetRawValue(), nowMs);
+    // A follow-up by whisper is for the bot that answered.
+    if (topic && whisperTo && topic->bot != whisperTo->GetGUID().GetRawValue())
+        topic = nullptr;
+    CoaItemAsk::Link const* linked = nullptr;
+    uint64 linkedAt = 0;
+    for (uint64 bot : bots)
+        if (uint64 const at = botLinks.At(bot, nowMs); at > linkedAt)
+        {
+            linkedAt = at;
+            linked = botLinks.Get(bot, nowMs);
+        }
+    return CoaItemAsk::Hear(msg, normalized, whisperTo != nullptr, topic, linked);
+}
+
+// A chat hook: true when the line is a question of this feature, kept for the world thread.
+bool HearItemAsk(Player* player, std::string const& msg, uint8 origin, Player* whisperTo, ::Channel* channel)
+{
+    if (!ItemAnswersOn() || !player || !IsRealPlayer(player))
+        return false;
+    if (channel)
+    {
+        uint32 const id = channel->GetChannelId();
+        if (id != 1 && id != 2 && id != 3 && id != 26)  // Ascension, Newcomers, Zone, LookingForGroup
+            return false;
+    }
+    CoaItemAsk::Heard const heard = DetectItemAsk(player, msg, whisperTo);
+    if (heard.kind == CoaItemAsk::Kind::None)
+        return false;
+    ItemAsk ask;
+    ask.player = player->GetGUID();
+    ask.whisperTo = whisperTo ? whisperTo->GetGUID() : ObjectGuid::Empty;
+    ask.origin = origin;
+    ask.channelId = channel ? channel->GetChannelId() : 0;
+    ask.channelName = channel ? channel->GetName() : "";
+    ask.heard = heard;
+    ask.msg = msg;
+    std::lock_guard<std::mutex> guard(liveLock);
+    if (itemAsks.size() >= 64)
+        return false;
+    itemAsks.push_back(std::move(ask));
+    return true;
+}
+
+// The one bot that answers: the bot whispered; else a bot of the player's party, then one next to the player, then
+// one that hears the channel. `again`: the bot that answered the same topic before, kept when it can still answer.
+Player* PickItemAskBot(Player* player, ItemAsk const& ask, uint64 again)
+{
+    if (ask.origin == ASK_WHISPER)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(ask.whisperTo);
+        return bot && bot->IsInWorld() ? bot : nullptr;
+    }
+    std::vector<Player*> bots = GroupBots(player, false);
+    if (ask.origin == ASK_SAY)
+        bots.erase(std::remove_if(bots.begin(), bots.end(),
+                                  [&](Player* bot)
+                                  {
+                                      return bot->GetMap() != player->GetMap() ||
+                                             !bot->IsWithinDist(player, HEAR_RANGE);
+                                  }),
+                   bots.end());
+    if (bots.empty() && ask.origin != ASK_PARTY)
+        bots = BotsNear(player, HEAR_RANGE, false);
+    if (bots.empty() && ask.origin == ASK_CHANNEL)
+    {
+        std::shared_lock<std::shared_mutex> playersLock(*HashMapHolder<Player>::GetLock());
+        for (auto const& [guid, bot] : ObjectAccessor::GetPlayers())
+            if (bot && FreeRandomBot(bot) && bot->GetTeamId() == player->GetTeamId() &&
+                (ask.channelId != 3 || bot->GetZoneId() == player->GetZoneId()))
+                bots.push_back(bot);
+    }
+    if (bots.empty())
+        return nullptr;
+    for (Player* bot : bots)
+        if (bot->GetGUID().GetRawValue() == again)
+            return bot;
+    return bots[urand(0, bots.size() - 1)];
+}
+
+// The answer, once the facts are there: worded by Playerbot Characters when it takes it (the language model only
+// phrases the facts), else the plain line, typed with a human delay on the channel the question came in.
+void SayItemAnswer(ItemAsk const& ask, ObjectGuid botGuid, CoaItemAsk::ItemFacts const* item,
+                   CoaItemAsk::QuestFacts const* quest)
+{
+    Player* player = ObjectAccessor::FindConnectedPlayer(ask.player);
+    Player* bot = ObjectAccessor::FindPlayer(botGuid);
+    if (!player || !player->IsInWorld() || !bot || !bot->IsInWorld())
+        return;
+    uint64 const nowMs = GameTime::GetGameTimeMS().count();
+    uint64 const playerKey = player->GetGUID().GetRawValue();
+
+    ItemQuestPhraser phraser;
+    std::shared_ptr<Bank const> current;
+    uint32 told = 0;
+    {
+        std::lock_guard<std::mutex> guard(liveLock);
+        if (CoaItemAsk::Topic const* topic = itemTopics.Get(playerKey, nowMs); topic && topic->link == ask.heard.link)
+            told = topic->told;
+        phraser = itemQuestPhraser;
+        current = bank;
+    }
+    CoaItemAsk::Answer const answer = item ? CoaItemAsk::AnswerItem(ask.heard.kind, *item, told, urand(0, 99))
+                                           : CoaItemAsk::AnswerQuest(ask.heard.kind, *quest, urand(0, 99));
+    if (answer.text.empty())
+        return;
+    {
+        std::lock_guard<std::mutex> guard(liveLock);
+        itemTopics.Set(playerKey, CoaItemAsk::Topic{ask.heard.link, botGuid.GetRawValue(), nowMs, answer.told}, nowMs);
+    }
+    LOG_INFO("playerbots.coa", "CoaLive: {} answers {} about {} {}: {}", bot->GetName(), player->GetName(),
+             ask.heard.link.quest ? "quest" : "item", ask.heard.link.id, answer.text);
+
+    uint32 const chatType = ask.origin == ASK_WHISPER ? CHAT_MSG_WHISPER
+                            : ask.origin == ASK_PARTY ? CHAT_MSG_PARTY
+                            : ask.origin == ASK_SAY   ? CHAT_MSG_SAY
+                                                      : CHAT_MSG_CHANNEL;
+    if (phraser && ask.origin != ASK_CHANNEL &&
+        phraser(bot, player, chatType, ask.msg, item ? CoaItemAsk::FactsText(*item) : CoaItemAsk::FactsText(*quest)))
+        return;
+
+    Rule const* rule = current ? current->RuleOf("wh_fallback") : nullptr;
+    Rule const typing = rule ? *rule : Rule{100, 1500, 4000, 0, 0, 0, true};
+    Pending p;
+    p.dueMs = nowMs + TypingMs(typing, answer.text.size(), MsPerChar(bot), rng);
+    p.bot = botGuid;
+    p.subject = player->GetGUID();
+    p.channel = ask.origin == ASK_WHISPER ? CH_WHISPER
+                : ask.origin == ASK_PARTY ? CH_PARTY
+                : ask.origin == ASK_SAY   ? CH_NEAR
+                                          : CH_GENERAL;
+    if (ask.origin == ASK_CHANNEL)
+        p.sayChannel = ask.channelName;
+    p.text = answer.text;
+    p.asked = true;
+    std::lock_guard<std::mutex> guard(liveLock);
+    if (liveQueue.size() < QUEUE_MAX)
+        liveQueue.push_back(std::move(p));
+}
+
+// World thread: each question heard gets its bot, then its facts (an item's come back from the database a moment
+// later), then its answer.
+void AnswerItemAsks()
+{
+    CoaItemAsk::Update();
+    std::vector<ItemAsk> asks;
+    {
+        std::lock_guard<std::mutex> guard(liveLock);
+        asks.swap(itemAsks);
+    }
+    for (ItemAsk const& ask : asks)
+    {
+        Player* player = ObjectAccessor::FindConnectedPlayer(ask.player);
+        if (!player || !player->IsInWorld())
+            continue;
+        uint64 const nowMs = GameTime::GetGameTimeMS().count();
+        uint64 const playerKey = player->GetGUID().GetRawValue();
+        if (auto const last = itemAskLast.find(playerKey);
+            last != itemAskLast.end() && nowMs < last->second + CoaItemAsk::PLAYER_GAP_MS)
+            continue;
+        if (itemAskLast.size() > 20000)
+            itemAskLast.clear();
+        itemAskLast[playerKey] = nowMs;
+
+        uint64 again = 0;
+        {
+            std::lock_guard<std::mutex> guard(liveLock);
+            if (CoaItemAsk::Topic const* topic = itemTopics.Get(playerKey, nowMs);
+                topic && topic->link == ask.heard.link)
+                again = topic->bot;
+        }
+        Player* bot = PickItemAskBot(player, ask, again);
+        if (!bot)
+            continue;
+        ObjectGuid const botGuid = bot->GetGUID();
+        if (ask.heard.link.quest)
+        {
+            CoaItemAsk::QuestFacts const facts = CoaItemAsk::LookupQuest(ask.heard.link.id, BotLocale());
+            SayItemAnswer(ask, botGuid, nullptr, &facts);
+        }
+        else
+            CoaItemAsk::LookupItem(ask.heard.link.id, BotLocale(), [ask, botGuid](CoaItemAsk::ItemFacts const& facts)
+            {
+                SayItemAnswer(ask, botGuid, &facts, nullptr);
+            });
+    }
+}
+
 void ChannelTimers(uint64 nowMs)
 {
     if (nowMs < nextChannelTick)
@@ -2635,6 +2882,9 @@ public:
     {
         if (Enabled() && player && channel && channel->GetChannelId() == COA_TRADE_CHANNEL_ID && IsRealPlayer(player))
             NoteTrade(player);
+        // A question about a linked item or quest has its own answer (AiPlayerbot.CoaLive.ItemQuestAnswers.Enable).
+        if (player && channel && HearItemAsk(player, msg, ASK_CHANNEL, nullptr, channel))
+            return true;
         // A hello in the Zone (id 3) or Ascension (id 1) channel gets a hello back (AiPlayerbot.CoaLive.GreetReplies).
         bool greeted = false;
         if (GreetRepliesOn() && player && channel &&
@@ -2650,6 +2900,8 @@ public:
     // bot next to it gets that bot's whisper (AiPlayerbot.CoaLive.PlayerReplies.Enable).
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 /*lang*/, std::string& msg) override
     {
+        if (player && type == CHAT_MSG_SAY && HearItemAsk(player, msg, ASK_SAY, nullptr, nullptr))
+            return true;
         // "heal please", "cc please", "taunt please" in /say, by a real player of a group (CoaQuickAsk).
         if (player && type == CHAT_MSG_SAY && player->GetGroup() && IsRealPlayer(player))
             CoaQuickAsk::HearChat(player, msg, CoaQuickAsk::Origin::Say, nullptr);
@@ -2711,6 +2963,8 @@ public:
     {
         if (LootNeedAskOn() && player && group && IsRealPlayer(player))
             HearLootAnswer(player, msg, nullptr);
+        if (player && group && HearItemAsk(player, msg, ASK_PARTY, nullptr, nullptr))
+            return true;
         if (GreetRepliesOn() && player && group && IsRealPlayer(player))
             HearGreeting(player, msg, GREET_PARTY, std::string());
         // "heal please", "cc please", "taunt please" (CoaQuickAsk).
@@ -2871,6 +3125,8 @@ public:
             PlayGuildEvents();
             if (ChannelQuestionsOn())
                 AnswerChannelQuestions();
+            if (ItemAnswersOn())
+                AnswerItemAsks();
             if (GreetRepliesOn())
                 AnswerGreetings();
             if (DungeonChatOn())
@@ -3129,6 +3385,30 @@ bool LegacySellOn()
                                       sPlayerbotAIConfig.coaLiveLegacyChat);
 }
 
+bool AsksItemOrQuest(Player* from, uint32 chatType, std::string const& msg)
+{
+    if (!ItemAnswersOn() || !from || !IsRealPlayer(from))
+        return false;
+    switch (chatType)
+    {
+        case CHAT_MSG_SAY:
+        case CHAT_MSG_PARTY:
+        case CHAT_MSG_PARTY_LEADER:
+        case CHAT_MSG_RAID:
+        case CHAT_MSG_RAID_LEADER:
+        case CHAT_MSG_RAID_WARNING:
+            return DetectItemAsk(from, msg, nullptr).kind != CoaItemAsk::Kind::None;
+        default:
+            return false;
+    }
+}
+
+void SetItemQuestPhraser(ItemQuestPhraser phraser)
+{
+    std::lock_guard<std::mutex> guard(liveLock);
+    itemQuestPhraser = std::move(phraser);
+}
+
 bool AnswersWhispers(PlayerbotAI* botAI, ObjectGuid from)
 {
     // Off: decided before anything is looked up, so the old path is untouched.
@@ -3228,6 +3508,11 @@ bool OnWhisper(Player* from, Player* to, std::string const& msg)
     if (pending && pending(from, to, lowered, intent))
         return true;
     if (handler && handler(from, to, lowered, intent))
+        return true;
+
+    // A question about a linked item or quest, or about the one this bot just linked ("whats that for"): answered
+    // from the server's data (AiPlayerbot.CoaLive.ItemQuestAnswers.Enable).
+    if (HearItemAsk(from, msg, ASK_WHISPER, to, nullptr))
         return true;
 
     // An answer to the bot's own Trade announce: the deal is done for real (WTS: the item by mail, cash on
