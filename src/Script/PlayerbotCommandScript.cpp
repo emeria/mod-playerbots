@@ -6,6 +6,7 @@
 
 #include "BattleGroundTactics.h"
 #include "Chat.h"
+#include "CoaNamedBuilds.h"
 #include "CoaReborn.h"
 #include "CoaSpecialization.h"
 #include "CoaWildcard.h"
@@ -95,6 +96,9 @@ public:
     // above (60 by default) to the quality the config gives them now.
     // .playerbots coa wcr [spec <0-2>|reload] : game masters only, the Warcraft Reborn tree of the selected bot, moved to
     // another tree; reload reads playerbots_coa_wcr_builds again.
+    // .playerbots coa build [<key>|none|reload] : game masters only, the named builds of the selected bot's class and
+    // the one it has; a key gives it that build, none its level build back; reload reads playerbots_coa_named_builds
+    // again.
     static bool HandleCoaRecruitCommand(ChatHandler* handler, char const* args)
     {
         Player* master = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
@@ -196,6 +200,12 @@ public:
             return true;
         }
 
+        if (wanted == "build" && gameMaster)
+        {
+            HandleCoaBuild(handler, className);
+            return true;
+        }
+
         if (wanted == "wcr" && gameMaster)
         {
             HandleCoaWcr(handler, className);
@@ -245,6 +255,25 @@ public:
         RecruitCoaBot(master, role, message, classId);
         handler->SendSysMessage(message);
         return true;
+    }
+
+    static void HandleCoaBuild(ChatHandler* handler, std::string const& args)
+    {
+        if (args == "reload")
+        {
+            handler->PSendSysMessage("playerbots_coa_named_builds: {} builds loaded.", LoadCoaNamedBuilds());
+            return;
+        }
+
+        Player* bot = handler->getSelectedPlayer();
+        if (!bot || !GET_PLAYERBOT_AI(bot))
+        {
+            handler->SendSysMessage("Select a bot: .playerbots coa build [<key>|none|reload]");
+            return;
+        }
+        // Each line starts with the bot's name, as the wcr answers do: GmPanel reads them from the system chat.
+        for (std::string const& line : CoaNamedBuildCommand(bot, args))
+            handler->PSendSysMessage("{}: {}", bot->GetName(), line);
     }
 
     static void HandleCoaWcr(ChatHandler* handler, std::string const& args)

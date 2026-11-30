@@ -60,6 +60,7 @@ public:
         creators["nt"] = &ChatTriggerContext::nontrade;
         creators["talents"] = &ChatTriggerContext::talents;
         creators["wcr"] = &ChatTriggerContext::wcr;
+        creators["coabuild"] = &ChatTriggerContext::coabuild;
         creators["mission"] = &ChatTriggerContext::mission;
         creators["alt"] = &ChatTriggerContext::alt;
         creators["tank"] = &ChatTriggerContext::tank;
@@ -238,6 +239,7 @@ private:
     static Trigger* spells(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "spells"); }
     static Trigger* talents(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "talents"); }
     static Trigger* wcr(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "wcr"); }
+    static Trigger* coabuild(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "coabuild"); }
     static Trigger* mission(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "mission"); }
     static Trigger* alt(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "alt"); }
     static Trigger* tank(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "tank"); }

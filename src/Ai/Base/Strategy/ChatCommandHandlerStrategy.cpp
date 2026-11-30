@@ -108,6 +108,7 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* botAI) : Pas
     supported.push_back("emblems");
     supported.push_back("talents");
     supported.push_back("wcr");
+    supported.push_back("coabuild");
     supported.push_back("mission");
     supported.push_back("alt");
     supported.push_back("tank");

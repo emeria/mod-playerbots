@@ -11,6 +11,7 @@
 #include "PlayerbotOperations.h"
 #include "PlayerbotWorldThreadProcessor.h"
 #include "CoaLevelBuildData.h"
+#include "CoaNamedBuilds.h"
 #include "CoaSpecLookup.h"
 #include "CoaWildcard.h"
 #include "CoaRaidRoles.h"
@@ -357,7 +358,10 @@ bool EnsureCoaSpecialization(Player* bot)
     // their GUID. Once the player explicitly selects a specialization,
     // preserve that choice instead of allowing the automatic role picker
     // to overwrite it.
-    uint32 const manualSpec = sRandomPlayerbotMgr.GetValue(bot, "coa_manual_spec");
+    // A named build (".playerbots coa build") comes with its specialization, and is kept for good.
+    CoaNamedBuild named;
+    uint32 const manualSpec =
+        CoaNamedBuildOf(bot, named) ? uint32(named.specId) : sRandomPlayerbotMgr.GetValue(bot, "coa_manual_spec");
 
     if (manualSpec)
     {
@@ -532,8 +536,12 @@ std::vector<std::pair<uint32, uint8>> BuildRanksAtLevel(Player* bot, uint32 spec
     // level 10 bots cast Brutal Shot (spell level 59) for 2000 on a 548 health player (PvP bench, 28/09). Never a
     // rank the entry does not have either: the core refuses it, and a bot made above that pick had no rank at all.
     std::vector<std::pair<uint32, uint8>> wanted;
+    // A bot given a named build of this specialization holds that build in place of the level build.
+    bool const named = CoaNamedBuildRanks(bot, specializationId, wanted);
     for (CoaLevelBuildData::Pick const& pick : CoaLevelBuildData::Picks)
     {
+        if (named)
+            break;
         if (pick.ClassId != bot->getClass() || pick.SpecId != specializationId || pick.Level > bot->GetLevel())
             continue;
         AscensionCompatData::CoATalentEntry const* entry = FindCoaEntry(pick.EntryId);

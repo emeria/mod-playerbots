@@ -21,4 +21,14 @@ public:
     bool Execute(Event event) override;
 };
 
+// "coabuild": a bot of a CoA class tells the named builds of its class and the one it has; "coabuild <key>" gives
+// it that build, "coabuild none" its level build back (CoaNamedBuilds.h).
+class CoaBuildAction : public Action
+{
+public:
+    CoaBuildAction(PlayerbotAI* botAI) : Action(botAI, "coabuild") {}
+
+    bool Execute(Event event) override;
+};
+
 #endif
