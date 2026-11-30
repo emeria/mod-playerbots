@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotAI.h"
+#include "CoaGuildTalk.h"
 #include "CoaBotRaces.h"
 #include "CoaKeySpells.h"
 
@@ -3567,8 +3568,10 @@ bool PlayerbotAI::SayToGuild(std::string const& msg)
             {
                 return false;
             }
-            guild->BroadcastToGuild(bot->GetSession(), false, msg.c_str(), LANG_UNIVERSAL);
-            LogChat("says in guild", msg);
+            // A member of a Murloc tribe mixes a murloc sound into some of its lines (#186).
+            std::string const line = CoaGuildTalk::Styled(bot, msg);
+            guild->BroadcastToGuild(bot->GetSession(), false, line.c_str(), LANG_UNIVERSAL);
+            LogChat("says in guild", line);
             return true;
         }
     }
@@ -3606,8 +3609,9 @@ bool PlayerbotAI::SayToWorldNow(std::string const& msg)
     // no zone
     if (Channel* worldChannel = cMgr->GetChannel(sPlayerbotAIConfig.broadcastWorldChannelName, bot))
     {
-        worldChannel->Say(bot->GetGUID(), msg.c_str(), LANG_UNIVERSAL);
-        LogChat("tells channel " + worldChannel->GetName(), msg);
+        std::string const line = CoaGuildTalk::Styled(bot, msg);
+        worldChannel->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
+        LogChat("tells channel " + worldChannel->GetName(), line);
         return true;
     }
 
@@ -3677,8 +3681,9 @@ bool PlayerbotAI::SayToChannelNow(std::string const& msg, ChatChannelId chanId)
             // Final check to ensure the channel is correct before trying to say something
             if (channel)
             {
-                channel->Say(bot->GetGUID(), msg.c_str(), LANG_UNIVERSAL);
-                LogChat("tells channel " + channel->GetName(), msg);
+                std::string const line = CoaGuildTalk::Styled(bot, msg);
+                channel->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
+                LogChat("tells channel " + channel->GetName(), line);
                 return true;
             }
         }
@@ -3730,8 +3735,9 @@ bool PlayerbotAI::SayToRaid(std::string const& msg)
     return true;
 }
 
-bool PlayerbotAI::Yell(std::string const& msg)
+bool PlayerbotAI::Yell(std::string const& text)
 {
+    std::string const msg = CoaGuildTalk::Styled(bot, text);
     if (bot->GetTeamId() == TeamId::TEAM_ALLIANCE)
     {
         bot->Yell(msg, LANG_COMMON);
@@ -3745,8 +3751,9 @@ bool PlayerbotAI::Yell(std::string const& msg)
     return true;
 }
 
-bool PlayerbotAI::Say(std::string const& msg)
+bool PlayerbotAI::Say(std::string const& text)
 {
+    std::string const msg = CoaGuildTalk::Styled(bot, text);
     if (bot->GetTeamId() == TeamId::TEAM_ALLIANCE)
     {
         bot->Say(msg, LANG_COMMON);
