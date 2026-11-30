@@ -38,7 +38,7 @@ std::vector<uint32> KeptOnline();
 // Every permanent bot's guid as "1,2,3" for an SQL IN list; empty when there is none.
 std::string GuidList();
 
-// .playerbots permanent add <name> [leader|officer|member] | remove <name> | list
+// .playerbots permanent add <name or guid> [leader|officer|member] | remove <name or guid> | list
 bool HandlePermanentCommand(ChatHandler* handler, char const* args);
 // .playerbots theme set "<guild>" <raid|leveling|merchant|pvp> [open 0|1] [min level] [max level]
 //                 | clear "<guild>" | list

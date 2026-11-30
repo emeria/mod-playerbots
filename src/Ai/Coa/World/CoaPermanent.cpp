@@ -222,16 +222,27 @@ bool HandlePermanentCommand(ChatHandler* handler, char const* args)
         return true;
     }
 
+    // A name or a guid. Our names can hold a space ("Chrono Dragon"): quote them, or give the guid as the
+    // setup script does. The name is tried as written first, since normalizePlayerName lowers the second word.
     std::string name = words[1];
-    if (!normalizePlayerName(name))
+    ObjectGuid guid;
+    if (name.find_first_not_of("0123456789") == std::string::npos)
     {
-        handler->SendSysMessage("That is not a character name.");
-        return true;
+        guid = ObjectGuid::Create<HighGuid::Player>(uint32(std::strtoul(name.c_str(), nullptr, 10)));
+        if (!sCharacterCache->GetCharacterCacheByGuid(guid))
+            guid = ObjectGuid::Empty;
+        else
+            name = NameOf(guid.GetCounter());
     }
-    ObjectGuid const guid = sCharacterCache->GetCharacterGuidByName(name);
+    else
+    {
+        guid = sCharacterCache->GetCharacterGuidByName(name);
+        if (!guid && normalizePlayerName(name))
+            guid = sCharacterCache->GetCharacterGuidByName(name);
+    }
     if (!guid)
     {
-        handler->PSendSysMessage("No character is named {}.", name);
+        handler->PSendSysMessage("No character has the name or guid {}.", words[1]);
         return true;
     }
     uint32 const low = guid.GetCounter();
