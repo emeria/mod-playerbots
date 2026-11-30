@@ -996,6 +996,15 @@ AiPlayerbot.CoaLevelBands = "1-20:40,21-40:40"
 # Default: 1
 AiPlayerbot.Permanent.Enable = 1
 
+# A guild's talk style. A themed guild whose race list holds only Murloc races (the Murloc tribes) talks like
+# Murlocs: a murloc sound (mrgl, mrglgl, rwlrwl) is mixed into some of the lines the server writes for its
+# members, in guild chat, in channels, and said or yelled. The line itself stays whole. No other guild changes.
+#   MurlocChance: percent of those lines that get a sound. 0 turns the style off. Read again on ".reload config".
+#   MurlocRaces:  the race ids that count as Murloc, with commas between them.
+# Default: 25, "30,31"
+AiPlayerbot.CoaGuildTalk.MurlocChance = 25
+AiPlayerbot.CoaGuildTalk.MurlocRaces = "30,31"
+
 # The guild theme "leveling" (`.playerbots theme set "<guild>" leveling [open 0|1] [min level]
 # [max level]`). The guild is for characters of its level range; without a max level, for
 # characters under 30. Needs AiPlayerbot.Permanent.Enable.
