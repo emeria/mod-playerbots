@@ -6,7 +6,10 @@
 
 #include "BattleGroundJoinAction.h"
 #include "ArenaTeam.h"
+#include "CoaPermanent.h"
+#include "CoaPvpPackRules.h"
 #include "CoaSpecialization.h"
+#include "Config.h"
 #include "ArenaTeamMgr.h"
 #include "ArenaSeasonMgr.h"
 #include "BattlegroundMgr.h"
@@ -331,18 +334,39 @@ bool BGJoinAction::shouldJoinBg(BattlegroundQueueTypeId queueTypeId, Battlegroun
     uint32 const battles = BotBattles(queueTypeId, activeBgQueue, bgInstanceCount,
                                       bgAlliancePlayerCount + bgHordePlayerCount);
 
-    if (teamId == TEAM_ALLIANCE)
+    bool const placeOpen = teamId == TEAM_ALLIANCE ? (bgAllianceBotCount + bgAlliancePlayerCount) < TeamSize * battles
+                                                   : (bgHordeBotCount + bgHordePlayerCount) < TeamSize * battles;
+    if (!placeOpen)
     {
-        if ((bgAllianceBotCount + bgAlliancePlayerCount) < TeamSize * battles)
-            return true;
+        placeOpenSince.erase(queueTypeId);
+        return false;
     }
-    else
-    {
-        if ((bgHordeBotCount + bgHordePlayerCount) < TeamSize * battles)
-            return true;
-    }
+    // #185: a PvP guild's members first; the others once the place has stood open a while.
+    return PvpGuildsHadFirstPick(queueTypeId);
+}
 
-    return false;
+bool BGJoinAction::PvpGuildsHadFirstPick(BattlegroundQueueTypeId queueTypeId)
+{
+    uint32 const headStart = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaWorld.WorldPvp.BgHeadStartSeconds", 20, false);
+    if (!headStart)
+        return true;
+    if (uint32 const guild = bot->GetGuildId())
+        if (CoaPermanent::ThemeOf(guild).theme == CoaPermanentRules::Theme::Pvp)
+            return true;
+    // No PvP guild on the realm: nobody to wait for.
+    if (CoaPermanent::GuildsOf(CoaPermanentRules::Theme::Pvp).empty())
+        return true;
+    uint32 const now = getMSTime();
+    auto const seen = placeOpenSince.find(queueTypeId);
+    if (seen == placeOpenSince.end())
+    {
+        placeOpenSince[queueTypeId] = now;
+        return false;
+    }
+    if (!CoaPvpPack::HeadStartOver(getMSTimeDiff(seen->second, now), headStart * IN_MILLISECONDS))
+        return false;
+    placeOpenSince.erase(seen);
+    return true;
 }
 
 // CoA: random bots filled a battleground on a first come, first served basis, whatever their level in the

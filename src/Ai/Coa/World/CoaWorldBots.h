@@ -40,6 +40,7 @@ namespace CoaWorld
         BOT_OWNER_PVP_SKIRMISH = 300,
         BOT_OWNER_PVP_DEFENCE_BASE = 400,   // + capital index
         BOT_OWNER_TRAVEL_BASE = 500,        // + route * 2 + dock
+        BOT_OWNER_PVP_PACK_BASE = 700,      // + pack slot (a PvP guild's pack, #185), under 800
         BOT_OWNER_DUNGEON_SIM_BASE = 1000,  // + run id
     };
 

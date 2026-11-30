@@ -18,6 +18,11 @@
  * attackers, following them as they move; the city's side is told. They stand down when the city
  * has been clear for two minutes.
  *
+ * PvP guilds (CoA home, emeria/coa-home-server#185): the members of a guild with the theme "pvp" are borrowed
+ * first for a skirmish and for the defence of a capital. A PvP guild named in WorldPvp.Packs.Guilds with a pack
+ * size also sends its free members out in packs of that size: they gather at a contested zone of their level (or
+ * around one of them when no zone fits), flagged for PvP, and a member that strays is sent back to the pack.
+ *
  * Written for CoA from the behaviour wanted in the 3.0 plan (skirmish hot spots, reactive defence of
  * the capitals); no code taken from any other project. Coordinates: CoA game_tele. World thread only.
  * Config: AiPlayerbot.CoaWorld.WorldPvp.*, off by default.
@@ -25,9 +30,13 @@
 
 #include "CoaWorldBots.h"
 
+#include "CoaPermanent.h"
+#include "CoaPvpPackRules.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Config.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
@@ -53,6 +62,8 @@ namespace
     constexpr char const* PREFIX = "AiPlayerbot.CoaWorld.WorldPvp.";
     constexpr uint32 MINUTE_MS = MINUTE * IN_MILLISECONDS;
     constexpr uint32 CHECK_MS = 30 * IN_MILLISECONDS;
+    constexpr uint32 PACK_CHECK_MS = 60 * IN_MILLISECONDS;
+    constexpr uint32 PACK_SLOTS = 100;
 
     struct Front
     {
@@ -107,9 +118,41 @@ namespace
         uint32 defenceMaxDefenders = 40;
         uint32 defenceCooldown = 10;
         uint32 botsLevelRange = 5;
+        // #185: packs of a PvP guild's members.
+        bool packsEnabled = true;
+        std::vector<std::pair<std::string, CoaPvpPack::Range>> packs;  // by guild name; empty: no guild forms packs
+        uint32 packsPerGuild = 2;
+        uint32 packMinutes = 30;
+        uint32 packRegroupYards = 80;
     };
 
     Settings settings;
+
+    // #185. World thread only, like everything here: set just before a borrow, read by its filter.
+    std::vector<uint32> g_pvpGuilds;  // the guilds with the PvP theme
+    uint32 g_packGuild = 0;           // the guild a pack is being gathered for
+
+    void RefreshPvpGuilds() { g_pvpGuilds = CoaPermanent::GuildsOf(CoaPermanentRules::Theme::Pvp); }
+
+    bool InPvpGuild(Player* bot)
+    {
+        uint32 const guild = bot->GetGuildId();
+        return guild && std::find(g_pvpGuilds.begin(), g_pvpGuilds.end(), guild) != g_pvpGuilds.end();
+    }
+
+    // A skirmish takes bots under a PvP ruleset only; those of a PvP guild go first.
+    bool PvpGuildFighter(Player* bot) { return CoaWorld::HasPvpRuleset(bot) && InPvpGuild(bot); }
+
+    bool PackMember(Player* bot) { return g_packGuild && bot->GetGuildId() == g_packGuild; }
+
+    // The pack sizes of a guild, from the setting. max 0: it forms no packs.
+    CoaPvpPack::Range PackRangeOf(uint32 guildId)
+    {
+        if (settings.packs.empty())
+            return {};
+        Guild* guild = sGuildMgr->GetGuildById(guildId);
+        return guild ? CoaPvpPack::RangeOf(settings.packs, guild->GetName()) : CoaPvpPack::Range{};
+    }
 
     bool IsHumanPlayer(Player* player)
     {
@@ -133,7 +176,7 @@ namespace
             return instance;
         }
 
-        bool Busy() const { return _skirmish.active || !_defences.empty(); }
+        bool Busy() const { return _skirmish.active || !_defences.empty() || !_packs.empty(); }
 
         void Update(uint32 diff)
         {
@@ -150,6 +193,13 @@ namespace
                     EndSkirmish();
                 else if (!settings.enabled || !settings.skirmishEnabled || !StartSkirmish(nullptr))
                     _skirmishTimer = int64(5) * MINUTE_MS;
+            }
+
+            _packTimer += diff;
+            if (_packTimer >= PACK_CHECK_MS)
+            {
+                _packTimer = 0;
+                UpdatePacks();
             }
 
             _checkTimer += diff;
@@ -199,6 +249,7 @@ namespace
             _skirmishTimer = int64(std::max<uint32>(1, settings.skirmishDuration)) * MINUTE_MS;
 
             uint32 got = 0;
+            RefreshPvpGuilds();
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
             {
                 BorrowRequest request;
@@ -211,8 +262,20 @@ namespace
                 request.count = settings.skirmishBotsPerSide;
                 request.nearRadius = 400.0f;
                 request.teleport = true;
-                request.filter = &HasPvpRuleset;
-                got += BorrowBots(BOT_OWNER_PVP_SKIRMISH, request);
+                // #185: the members of a PvP guild first, then anyone under a PvP ruleset for the places left.
+                uint32 fromGuilds = 0;
+                if (!g_pvpGuilds.empty())
+                {
+                    request.filter = &PvpGuildFighter;
+                    fromGuilds = BorrowBots(BOT_OWNER_PVP_SKIRMISH, request);
+                }
+                got += fromGuilds;
+                if (fromGuilds < settings.skirmishBotsPerSide)
+                {
+                    request.count = settings.skirmishBotsPerSide - fromGuilds;
+                    request.filter = &HasPvpRuleset;
+                    got += BorrowBots(BOT_OWNER_PVP_SKIRMISH, request);
+                }
             }
 
             if (got)
@@ -243,6 +306,9 @@ namespace
             for (Defence const& d : _defences)
                 ReleaseBots(d.Owner(), true);
             _defences.clear();
+            for (Pack const& pack : _packs)
+                ReleaseBots(pack.owner, true);
+            _packs.clear();
         }
 
         std::string Status() const
@@ -251,6 +317,12 @@ namespace
                 BorrowedCount(BOT_OWNER_PVP_SKIRMISH)) : std::string("No skirmish.");
             for (Defence const& d : _defences)
                 out += Acore::StringFormat(" {} defended by {} bots.", d.capital->name, BorrowedCount(d.Owner()));
+            for (Pack const& pack : _packs)
+            {
+                Guild* guild = sGuildMgr->GetGuildById(pack.guildId);
+                out += Acore::StringFormat(" A pack of {} ({} bots).", guild ? guild->GetName() : std::string("a guild"),
+                    BorrowedCount(pack.owner));
+            }
             if (!settings.enabled)
                 out += " (switched off)";
             return out;
@@ -270,6 +342,16 @@ namespace
             uint32 index = 0;
             time_t clearSince = 0;   // 0 while attackers are inside
             uint32 Owner() const { return BOT_OWNER_PVP_DEFENCE_BASE + index; }
+        };
+
+        // #185: some members of a PvP guild out together.
+        struct Pack
+        {
+            uint32 guildId = 0;
+            uint32 owner = 0;
+            uint32 mapId = 0;
+            Position goal;
+            time_t until = 0;
         };
 
         void RescheduleSkirmish()
@@ -403,7 +485,20 @@ namespace
                 request.count = want - have;
                 request.nearRadius = 300.0f;
                 request.teleport = true;
-                BorrowBots(defence.Owner(), request);
+                // #185: the members of a PvP guild first, then any bot for the places left.
+                uint32 fromGuilds = 0;
+                RefreshPvpGuilds();
+                if (!g_pvpGuilds.empty())
+                {
+                    request.filter = &InPvpGuild;
+                    fromGuilds = BorrowBots(defence.Owner(), request);
+                    request.filter = nullptr;
+                }
+                if (fromGuilds < want - have)
+                {
+                    request.count = want - have - fromGuilds;
+                    BorrowBots(defence.Owner(), request);
+                }
             }
             RetargetDefenders(defence.Owner(), worldGoal);
 
@@ -419,6 +514,162 @@ namespace
             }
         }
 
+        // ---- #185: packs ----
+
+        // Once a minute: a pack whose time is up or that fell under its guild's smallest size breaks up, the
+        // others call their stragglers back, and a guild short of packs gathers a new one.
+        void UpdatePacks()
+        {
+            time_t const now = time(nullptr);
+            bool const on = settings.enabled && settings.packsEnabled;
+            for (auto itr = _packs.begin(); itr != _packs.end();)
+            {
+                CoaPvpPack::Range const range = PackRangeOf(itr->guildId);
+                std::vector<Player*> const members = Borrowed(itr->owner);
+                if (!on || now >= itr->until || !CoaPvpPack::HoldsTogether(members.size(), range))
+                {
+                    ReleaseBots(itr->owner, true);
+                    itr = _packs.erase(itr);
+                    continue;
+                }
+                Regroup(*itr, members);
+                ++itr;
+            }
+            if (!on || settings.packs.empty())
+                return;
+
+            for (uint32 guildId : CoaPermanent::GuildsOf(CoaPermanentRules::Theme::Pvp))
+            {
+                CoaPvpPack::Range const range = PackRangeOf(guildId);
+                if (!range.max)
+                    continue;
+                uint32 const running = uint32(std::count_if(_packs.begin(), _packs.end(),
+                    [guildId](Pack const& pack) { return pack.guildId == guildId; }));
+                if (running < settings.packsPerGuild)
+                    StartPack(guildId, range, now);
+            }
+        }
+
+        // A borrow owner no pack uses, or 0.
+        uint32 FreePackOwner() const
+        {
+            for (uint32 slot = 0; slot < PACK_SLOTS; ++slot)
+            {
+                uint32 const owner = BOT_OWNER_PVP_PACK_BASE + slot;
+                if (std::none_of(_packs.begin(), _packs.end(), [owner](Pack const& pack) { return pack.owner == owner; }))
+                    return owner;
+            }
+            return 0;
+        }
+
+        // Gathers a pack around one free member of the guild: at a contested zone of its level when there is
+        // one, around the member itself otherwise. Too few members free: nothing happens until the next check.
+        void StartPack(uint32 guildId, CoaPvpPack::Range const& range, time_t now)
+        {
+            uint32 const owner = FreePackOwner();
+            if (!owner)
+                return;
+
+            std::vector<Player*> free;
+            for (auto const& [guid, bot] : RandomBots())
+                if (bot && bot->GetGuildId() == guildId && IsFreeBot(bot))
+                    free.push_back(bot);
+            if (!CoaPvpPack::HoldsTogether(free.size(), range))
+                return;
+            Player* seed = free[urand(0, uint32(free.size()) - 1)];
+
+            BorrowRequest request;
+            request.mapId = seed->GetMapId();
+            request.goal = seed->GetPosition();
+            request.rally = seed->GetPosition();
+            std::vector<Front const*> fronts;
+            for (Front const& front : FRONTS)
+                if (seed->GetLevel() >= front.minLevel && seed->GetLevel() <= front.maxLevel)
+                    fronts.push_back(&front);
+            if (!fronts.empty())
+            {
+                Front const* front = fronts[urand(0, uint32(fronts.size()) - 1)];
+                Position middle;
+                Map* map = sMapMgr->CreateBaseMap(front->mapId);
+                if (map && MiddleGround(map, *front, middle))
+                {
+                    request.mapId = front->mapId;
+                    request.goal = middle;
+                    request.rally = seed->GetTeamId() == TEAM_ALLIANCE ? front->alliancePost : front->hordePost;
+                }
+            }
+            request.team = seed->GetTeamId();
+            request.minLevel = uint32(std::max<int32>(1, int32(seed->GetLevel()) - int32(settings.botsLevelRange)));
+            request.maxLevel = seed->GetLevel() + settings.botsLevelRange;
+            request.count = CoaPvpPack::PackSize(range, urand(0, 1000));
+            request.nearRadius = 400.0f;
+            request.teleport = true;
+            request.filter = &PackMember;
+
+            g_packGuild = guildId;
+            uint32 const got = BorrowBots(owner, request);
+            g_packGuild = 0;
+            if (!CoaPvpPack::HoldsTogether(got, range))
+            {
+                ReleaseBots(owner, true);
+                return;
+            }
+
+            for (Player* bot : Borrowed(owner))
+                bot->UpdatePvP(true, true);
+
+            Pack pack;
+            pack.guildId = guildId;
+            pack.owner = owner;
+            pack.mapId = request.mapId;
+            pack.goal = request.goal;
+            pack.until = now + time_t(std::max<uint32>(5, settings.packMinutes)) * MINUTE;
+            _packs.push_back(pack);
+            LOG_INFO("playerbots.coa", "CoA World: a pack of guild {} is out ({} bots, map {})", guildId, got, request.mapId);
+        }
+
+        // Sticking together: a member out of the fight and too far from the pack goes back to it before anything
+        // else. The pack is where its member nearest the goal stands.
+        void Regroup(Pack const& pack, std::vector<Player*> const& members)
+        {
+            Player* anchor = nullptr;
+            float best = 0.0f;
+            for (Player* bot : members)
+            {
+                if (!bot->IsAlive() || bot->GetMapId() != pack.mapId)
+                    continue;
+                float const dist = bot->GetExactDist(&pack.goal);
+                if (!anchor || dist < best)
+                {
+                    anchor = bot;
+                    best = dist;
+                }
+            }
+            if (!anchor)
+                return;
+
+            Position const at = anchor->GetPosition();
+            WorldPosition const where(pack.mapId, at.GetPositionX(), at.GetPositionY(), at.GetPositionZ());
+            for (Player* bot : members)
+            {
+                if (bot == anchor || !bot->IsAlive() || bot->IsInCombat())
+                    continue;
+                PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+                if (!botAI)
+                    continue;
+                if (bot->GetMapId() != pack.mapId)
+                {
+                    // On another map: brought back, when no real player sees it (BringBot checks).
+                    BringBot(pack.owner, bot->GetGUID(), pack.mapId, at, pack.goal);
+                    continue;
+                }
+                if (CoaPvpPack::Straggler(bot->GetExactDist(&at), float(settings.packRegroupYards)))
+                    botAI->rpgInfo.ChangeToGoGrind(where);
+            }
+        }
+
+        std::vector<Pack> _packs;
+        uint32 _packTimer = 0;
         Skirmish _skirmish;
         std::vector<Defence> _defences;
         time_t _cooldown[6] = { 0, 0, 0, 0, 0, 0 };
@@ -444,6 +695,11 @@ namespace
         settings.defenceMaxDefenders = std::min<uint32>(200, sConfigMgr->GetOption<uint32>(key("CapitalDefence.MaxDefenders"), 40, false));
         settings.defenceCooldown = sConfigMgr->GetOption<uint32>(key("CapitalDefence.CooldownMinutes"), 10, false);
         settings.botsLevelRange = sConfigMgr->GetOption<uint32>(key("BotsLevelRange"), 5, false);
+        settings.packsEnabled = sConfigMgr->GetOption<bool>(key("Packs.Enable"), true, false);
+        settings.packs = CoaPvpPack::ParsePacks(sConfigMgr->GetOption<std::string>(key("Packs.Guilds"), "", false));
+        settings.packsPerGuild = std::min<uint32>(10, sConfigMgr->GetOption<uint32>(key("Packs.PerGuild"), 2, false));
+        settings.packMinutes = sConfigMgr->GetOption<uint32>(key("Packs.Minutes"), 30, false);
+        settings.packRegroupYards = sConfigMgr->GetOption<uint32>(key("Packs.RegroupYards"), 80, false);
     }
 }
 
