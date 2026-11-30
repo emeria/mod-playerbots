@@ -44,6 +44,10 @@ protected:
     // (AiPlayerbot.CoaBgLevelBalanceChance), and stays out of that queue a minute after a refusal.
     bool LevelUnbalances(BattlegroundQueueTypeId queueTypeId, BattlegroundBracketId bracketId);
     std::unordered_map<uint32, uint32> levelRefusedAt;  // queue type -> getMSTime() of the last refusal
+    // CoA home (#185): a PvP guild's members are picked first for a battleground. A bot of no PvP guild takes an
+    // open place only once it has stood open for AiPlayerbot.CoaWorld.WorldPvp.BgHeadStartSeconds.
+    bool PvpGuildsHadFirstPick(BattlegroundQueueTypeId queueTypeId);
+    std::unordered_map<uint32, uint32> placeOpenSince;  // queue type -> getMSTime() when this bot first saw a place open
     std::vector<uint32> bgList;
     std::vector<uint32> ratedList;
     std::vector<uint32> ratedSoloList;
