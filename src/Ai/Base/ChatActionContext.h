@@ -141,6 +141,7 @@ public:
         creators["trade"] = &ChatActionContext::trade;
         creators["talents"] = &ChatActionContext::talents;
         creators["wcr"] = &ChatActionContext::wcr;
+        creators["coabuild"] = &ChatActionContext::coabuild;
         creators["mission"] = &ChatActionContext::mission;
         creators["alt"] = &ChatActionContext::alt;
         creators["tank"] = &ChatActionContext::tank;
@@ -285,6 +286,7 @@ private:
     static Action* spells(PlayerbotAI* botAI) { return new ListSpellsAction(botAI); }
     static Action* talents(PlayerbotAI* botAI) { return new ChangeTalentsAction(botAI); }
     static Action* wcr(PlayerbotAI* botAI) { return new CoaWcrAction(botAI); }
+    static Action* coabuild(PlayerbotAI* botAI) { return new CoaBuildAction(botAI); }
     static Action* mission(PlayerbotAI* botAI) { return new CoaMissionAction(botAI); }
     static Action* alt(PlayerbotAI* botAI) { return new CoaAltAction(botAI); }
     static Action* tank(PlayerbotAI* botAI) { return new CoaTankAction(botAI); }

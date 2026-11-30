@@ -26,6 +26,7 @@ static const std::unordered_set<std::string> noReplyMsgs = {
     "talents",
     "talents list",
     "wcr",
+    "coabuild",
     "wildcard",
     "talents auto",
     "talk",

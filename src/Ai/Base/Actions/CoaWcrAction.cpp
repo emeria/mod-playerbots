@@ -6,6 +6,7 @@
 
 #include "CoaWcrAction.h"
 
+#include "CoaNamedBuilds.h"
 #include "CoaReborn.h"
 #include "Event.h"
 #include "PlayerbotFactory.h"
@@ -62,6 +63,13 @@ bool CoaWcrAction::Execute(Event event)
     }
 
     for (std::string const& line : DescribeWcr(bot))
+        botAI->TellMaster(line);
+    return true;
+}
+
+bool CoaBuildAction::Execute(Event event)
+{
+    for (std::string const& line : CoaNamedBuildCommand(bot, event.getParam()))
         botAI->TellMaster(line);
     return true;
 }
