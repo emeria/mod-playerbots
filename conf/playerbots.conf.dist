@@ -4153,6 +4153,18 @@ AiPlayerbot.CoaLive.GroupEmotes.PerGroup = 3
 
 AiPlayerbot.CoaTankNormalDungeonOnly = 99
 
+#    AiPlayerbot.CoaLive.ItemQuestAnswers.Enable
+#        Description: A real player links an item or a quest and asks about it ("where do I find these", "best place
+#                     to farm this", "whats that for", "any prereqs for this?"), in party chat, in /say, in a public
+#                     channel or by whisper to a random bot. One bot answers from the world database: the creature,
+#                     chest, vendor or recipe the item comes from with its zone and drop chance, what the item is
+#                     for, or the quests and requirements a quest needs first. A follow-up without a link ("what
+#                     level are they?", "anything closer?", "who gives it?") is answered about the same item or
+#                     quest for 10 minutes. Needs AiPlayerbot.CoaLive.Enable and AiPlayerbot.CoaLive.Chat.Enable.
+#        Default:     1
+
+AiPlayerbot.CoaLive.ItemQuestAnswers.Enable = 1
+
 #    AiPlayerbot.CoaLive.ChannelQuestions.Enable
 #        Description: A real player's open question in a public channel (Ascension, Newcomers, Zone, LookingForGroup)
 #                     gets one bot's answer in that channel, 5 to 20 seconds later: "what class is the best?"

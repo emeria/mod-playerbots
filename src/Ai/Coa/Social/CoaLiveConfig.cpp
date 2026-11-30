@@ -102,6 +102,7 @@ void PlayerbotAIConfig::LoadCoaLiveConfig()
             if (uint32 const specializationId = uint32(std::strtoul(id.c_str(), nullptr, 10)))
                 coaTankNormalDungeonOnly.insert(specializationId);
     }
+    coaLiveItemQuestAnswers = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.ItemQuestAnswers.Enable", true);
     coaLiveChannelQuestions = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.ChannelQuestions.Enable", true);
     coaLivePlayerReplies = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.PlayerReplies.Enable", true);
     coaLiveDungeonChat = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.DungeonChat.Enable", true);
