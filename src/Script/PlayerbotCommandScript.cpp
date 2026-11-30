@@ -11,6 +11,7 @@
 #include "CoaWildcard.h"
 #include "CoaMissionAction.h"
 #include "CoaMissionMgr.h"
+#include "CoaPermanent.h"
 #include "Config.h"
 #include "GroupMgr.h"
 #include "GuildTaskMgr.h"
@@ -57,6 +58,8 @@ public:
             {"coa", HandleCoaRecruitCommand, SEC_PLAYER, Console::Yes},
             {"missiontest", HandleMissionTestCommand, SEC_ADMINISTRATOR, Console::Yes},
             {"version", HandleVersionCommand, SEC_PLAYER, Console::Yes},
+            {"permanent", HandlePermanentCommand, SEC_GAMEMASTER, Console::Yes},
+            {"theme", HandleThemeCommand, SEC_GAMEMASTER, Console::Yes},
             {"debug", playerbotsDebugCommandTable},
             {"account", playerbotsAccountCommandTable},
             {"wildcard", playerbotsWildcardCommandTable},
@@ -326,6 +329,19 @@ public:
     static bool HandleRandomPlayerbotCommand(ChatHandler* handler, char const* args)
     {
         return RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(handler, args);
+    }
+
+    // CoA home (#107). .playerbots permanent add <name> [leader|officer|member] | remove <name> | list
+    static bool HandlePermanentCommand(ChatHandler* handler, char const* args)
+    {
+        return CoaPermanent::HandlePermanentCommand(handler, args);
+    }
+
+    // .playerbots theme set "<guild>" <raid|leveling|merchant|pvp> [open 0|1] [min level] [max level]
+    //                 | clear "<guild>" | list
+    static bool HandleThemeCommand(ChatHandler* handler, char const* args)
+    {
+        return CoaPermanent::HandleThemeCommand(handler, args);
     }
 
     static bool HandleGuildTaskCommand(ChatHandler* handler, char const* args)

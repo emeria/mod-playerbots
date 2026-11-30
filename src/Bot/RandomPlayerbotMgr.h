@@ -383,6 +383,7 @@ private:
     // CoA home (#100): the level cap. Read from the map threads (the XP hook), written on the world thread.
     void CoaSurveyRealLevels();
     bool CoaHoldLevelCap(Player* bot);
+    void CoaPermanentKeepOnline();  // CoA home (#107)
     std::atomic<uint32> coaRealMaxLevel{0};
     bool coaRealLevelsSurveyed = false;
 

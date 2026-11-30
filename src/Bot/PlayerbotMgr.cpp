@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotMgr.h"
+#include "CoaPermanent.h"
 #include "CoaSpecialization.h"
 #include "CoaBotRaces.h"
 #include "CoaBotControlRules.h"
@@ -1372,6 +1373,8 @@ std::vector<std::string> PlayerbotHolder::HandlePlayerbotCommand(char const* arg
             uint32 guildId = sCharacterCache->GetCharacterGuildIdByGuid(guid);
             if (guildId && PlayerbotGuildMgr::instance().IsRealGuild(guildId))
                 continue;
+            if (CoaPermanent::IsPermanent(guid.GetCounter()))
+                continue;  // CoA home (#107): a permanent bot is nobody's recruit
             AddPlayerBot(guid, master->GetSession()->GetAccountId());
             messages.push_back("Add class " + std::string(charname));
             return messages;

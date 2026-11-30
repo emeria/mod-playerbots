@@ -21,6 +21,7 @@
  */
 
 #include "CoaWorldCharters.h"
+#include "CoaPermanent.h"
 
 #include "CoaWorldBots.h"
 #include "CoaWorldCharterRules.h"
@@ -473,6 +474,8 @@ bool CoaWorldCharterOffered(Player* bot, ObjectGuid petition, Player* owner, boo
 {
     if (!settings.enabled || !bot || !owner || !IsHuman(owner))
         return false;
+    if (CoaPermanent::IsPermanent(bot))
+        return false;  // #107: a permanent bot signs no charter
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     Player* master = botAI ? botAI->GetMaster() : nullptr;
     if (!botAI || !StrangerMaySign(guildCharter, sRandomPlayerbotMgr.IsRandomBot(bot), master && IsHuman(master),

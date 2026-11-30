@@ -10,6 +10,7 @@
 #include "CharacterCache.h"
 #include "CoaBotNames.h"
 #include "CoaBotRaces.h"
+#include "CoaPermanent.h"
 #include "CoaReborn.h"
 #include "CoaWildcard.h"
 #include "ObjectAccessor.h"
@@ -570,17 +571,38 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
         LOG_INFO("playerbots", "Deleting all random bot characters and accounts...");
 
-        // First execute all the cleanup SQL commands
-        // Clear playerbots_random_bots and playerbots_account_type
-        PlayerbotsDatabase.Execute("DELETE FROM playerbots_random_bots");
-        PlayerbotsDatabase.Execute("DELETE FROM playerbots_account_type");
-
         // Get the database names dynamically
         std::string loginDBName = LoginDatabase.GetConnectionInfo()->database;
         std::string characterDBName = CharacterDatabase.GetConnectionInfo()->database;
 
+        // CoA home (#107): an account that holds a permanent bot is kept whole, with its other bots (an account
+        // holds one bot per class). "0" when there is none: no account has that id, so every NOT IN below passes.
+        std::unordered_set<uint32> keptAccountIds;
+        std::string keptAccounts = "0";
+        if (std::string const permanent = CoaPermanent::GuidList(); !permanent.empty())
+        {
+            if (QueryResult kept = CharacterDatabase.Query("SELECT DISTINCT account FROM characters WHERE guid IN ({})",
+                                                           permanent))
+            {
+                do
+                {
+                    uint32 const account = kept->Fetch()[0].Get<uint32>();
+                    if (keptAccountIds.insert(account).second)
+                        keptAccounts += "," + std::to_string(account);
+                } while (kept->NextRow());
+            }
+            LOG_INFO("playerbots", "coa: {} accounts hold permanent bots and are kept: {}", keptAccountIds.size(),
+                     keptAccounts);
+        }
+
+        // First execute all the cleanup SQL commands
+        // Clear playerbots_random_bots and playerbots_account_type
+        PlayerbotsDatabase.Execute("DELETE FROM playerbots_random_bots WHERE bot NOT IN (SELECT guid FROM " +
+                                   characterDBName + ".characters WHERE account IN (" + keptAccounts + "))");
+        PlayerbotsDatabase.Execute("DELETE FROM playerbots_account_type WHERE account_id NOT IN (" + keptAccounts + ")");
+
         // Delete all characters from bot accounts
-        CharacterDatabase.Execute("DELETE FROM characters WHERE account IN (SELECT id FROM " + loginDBName + ".account WHERE username LIKE '{}%%')",
+        CharacterDatabase.Execute("DELETE FROM characters WHERE account NOT IN (" + keptAccounts + ") AND account IN (SELECT id FROM " + loginDBName + ".account WHERE username LIKE '{}%%')",
             sPlayerbotAIConfig.randomBotAccountPrefix.c_str());
 
         // Wait for the characters to be deleted before proceeding to dependent deletes
@@ -594,7 +616,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
         PlayerbotsDatabase.Execute("DELETE FROM playerbots_guild_tasks WHERE owner NOT IN (SELECT guid FROM " + characterDBName + ".characters)");
 
         // Clean up orphaned entries in playerbots_db_store
-        PlayerbotsDatabase.Execute("DELETE FROM playerbots_db_store WHERE guid NOT IN (SELECT guid FROM " + characterDBName + ".characters WHERE account IN (SELECT id FROM " + loginDBName + ".account WHERE username NOT LIKE '{}%%'))",
+        PlayerbotsDatabase.Execute("DELETE FROM playerbots_db_store WHERE guid NOT IN (SELECT guid FROM " + characterDBName + ".characters WHERE account IN (" + keptAccounts + ") OR account IN (SELECT id FROM " + loginDBName + ".account WHERE username NOT LIKE '{}%%'))",
             sPlayerbotAIConfig.randomBotAccountPrefix.c_str());
 
         // Clean up orphaned records in character-related tables
@@ -757,6 +779,8 @@ void RandomPlayerbotFactory::CreateRandomBots()
             {
                 Field* fields = results->Fetch();
                 uint32 accId = fields[0].Get<uint32>();
+                if (keptAccountIds.count(accId))
+                    continue;  // CoA home (#107): it holds a permanent bot
                 LOG_DEBUG("playerbots", "Deleting account accID: {}({})...", accId, ++deletion_count);
                 AccountMgr::DeleteAccount(accId);
             } while (results->NextRow());

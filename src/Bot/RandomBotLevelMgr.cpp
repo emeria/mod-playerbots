@@ -9,6 +9,7 @@
  */
 
 #include "RandomBotLevelMgr.h"
+#include "CoaPermanent.h"
 #include "ArenaTeamMgr.h"
 #include "CharacterCache.h"
 #include "Group.h"
@@ -99,11 +100,13 @@ static void SetAssignedStart(ObjectGuid::LowType guid, PlayerInfo const* start)
         AssignedStarts.erase(guid);
 }
 
-// True if bot's name is present in excludeList.
+// True if bot's name is present in excludeList, or the bot is permanent (CoA home, #107).
 static bool IsNameInExcludeList(Player* bot, std::vector<std::string> const& excludeList)
 {
     if (!bot)
         return false;
+    if (CoaPermanent::IsPermanent(bot))
+        return true;
 
     return std::find(excludeList.begin(), excludeList.end(), bot->GetName()) != excludeList.end();
 }
