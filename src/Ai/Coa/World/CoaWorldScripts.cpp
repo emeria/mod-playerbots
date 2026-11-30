@@ -33,6 +33,7 @@ void AddSC_coa_world_guild_ask();
 void AddSC_coa_world_chatter();
 void AddSC_coa_world_lfg_fill_provider();
 void AddSC_coa_world_leveling_guild();
+void AddSC_coa_cain();
 
 void AddCoaWorldScripts()
 {
@@ -61,4 +62,5 @@ void AddCoaWorldScripts()
     AddSC_coa_world_chatter();
     AddSC_coa_world_lfg_fill_provider();
     AddSC_coa_world_leveling_guild();
+    AddSC_coa_cain();
 }
