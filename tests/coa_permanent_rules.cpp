@@ -65,6 +65,10 @@ int main()
     assert(RaceAllowed({}, 1) && RaceAllowed(tribe, 30) && !RaceAllowed(tribe, 31) && !RaceAllowed(tribe, 1));
     assert(RaceAllowed(two, 31));
 
+    // The line to a player names a race once, whatever the number of ids that carry the name.
+    assert(RaceNamesText({"Murloc", "Murloc"}) == "Murloc" && RaceNamesText({"Orc", "", "Troll"}) == "Orc or Troll");
+    assert(RaceNamesText({}).empty());
+
     // A guild with a size of its own is full at that size; 0 is no size.
     assert(HasRoom(29, 30) && !HasRoom(30, 30) && !HasRoom(31, 30) && HasRoom(500, 0));
 

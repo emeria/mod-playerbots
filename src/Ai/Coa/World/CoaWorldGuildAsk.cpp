@@ -31,8 +31,10 @@
 #include "CoaWorldGuildAskRules.h"
 
 #include "Channel.h"
+#include "Chat.h"
 #include "CoaLive.h"
 #include "Config.h"
+#include "DBCStores.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "ObjectAccessor.h"
@@ -373,6 +375,37 @@ public:
         return true;
     }
 };
+
+// A themed guild with a race list (the Murloc tribes, emeria/coa-home-server#184) takes no character of another
+// race, whoever invites: a player with the invite right, or a bot. The inviter is told why; nothing reaches the
+// invited character.
+class CoaWorldGuildRaceScript : public GuildScript
+{
+public:
+    CoaWorldGuildRaceScript() : GuildScript("CoaWorldGuildRaceScript", { GUILDHOOK_CAN_GUILD_INVITE_MEMBER }) {}
+
+    bool CanGuildInviteMember(Guild const* guild, Player* inviter, Player* invitee) override
+    {
+        if (!guild || !invitee || CoaPermanent::RaceAllowed(guild->GetId(), invitee->getRace()))
+            return true;
+        if (!inviter || !inviter->GetSession())
+            return false;
+
+        std::vector<std::string> names;
+        for (uint8 race : CoaPermanent::ThemeOf(guild->GetId()).races)
+            if (ChrRacesEntry const* entry = sChrRacesStore.LookupEntry(race))
+                if (char const* name = entry->name[inviter->GetSession()->GetSessionDbcLocale()])
+                    names.emplace_back(name);
+        std::string const races = CoaPermanentRules::RaceNamesText(names);
+        if (races.empty())
+            ChatHandler(inviter->GetSession()).PSendSysMessage("{} can't join {}: the guild takes only some races.",
+                                                               invitee->GetName(), guild->GetName());
+        else
+            ChatHandler(inviter->GetSession()).PSendSysMessage("{} can't join {}: the guild takes only {} characters.",
+                                                               invitee->GetName(), guild->GetName(), races);
+        return false;
+    }
+};
 }  // namespace
 
 Guild* CoaWorldGuildAsk::InvitingGuild(Player* bot) { return OfficerGuild(bot); }
@@ -387,4 +420,5 @@ void AddSC_coa_world_guild_ask()
 {
     new CoaWorldGuildAskWorldScript();
     new CoaWorldGuildAskPlayerScript();
+    new CoaWorldGuildRaceScript();
 }

@@ -240,6 +240,25 @@ inline bool RaceAllowed(std::vector<uint8_t> const& races, uint8_t race)
     return false;
 }
 
+// The names of a guild's races for a line to a player: each name once ("Murloc" for both Murloc races), an empty
+// name left out, joined with "or".
+inline std::string RaceNamesText(std::vector<std::string> const& names)
+{
+    std::vector<std::string> kept;
+    for (std::string const& name : names)
+    {
+        bool known = name.empty();
+        for (std::string const& other : kept)
+            known = known || other == name;
+        if (!known)
+            kept.push_back(name);
+    }
+    std::string text;
+    for (std::string const& name : kept)
+        text += (text.empty() ? "" : " or ") + name;
+    return text;
+}
+
 // A guild can have a size of its own (the tribes: 30). 0: no size of its own.
 inline bool HasRoom(uint32_t members, uint32_t maxMembers) { return !maxMembers || members < maxMembers; }
 
