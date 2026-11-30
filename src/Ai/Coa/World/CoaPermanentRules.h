@@ -1,0 +1,199 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef _PLAYERBOT_COAPERMANENTRULES_H
+#define _PLAYERBOT_COAPERMANENTRULES_H
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// CoA home (emeria/coa-home-server#107): some random bots are permanent. They keep their level, gear and guild, and
+// lead guilds with a theme (raid, leveling, merchant, pvp). The marker is a row in playerbots_permanent_bots, the
+// theme a row in playerbots_themed_guilds (CoaPermanent.cpp). Pure rules.
+namespace CoaPermanentRules
+{
+enum class Role : uint8_t
+{
+    None,
+    Member,
+    Officer,
+    Leader
+};
+
+enum class Theme : uint8_t
+{
+    None,
+    Raid,
+    Leveling,
+    Merchant,
+    Pvp
+};
+
+inline Role ParseRole(std::string const& text)
+{
+    if (text == "leader")
+        return Role::Leader;
+    if (text == "officer")
+        return Role::Officer;
+    if (text == "member")
+        return Role::Member;
+    return Role::None;
+}
+
+inline char const* RoleName(Role role)
+{
+    switch (role)
+    {
+        case Role::Leader:
+            return "leader";
+        case Role::Officer:
+            return "officer";
+        case Role::Member:
+            return "member";
+        default:
+            return "";
+    }
+}
+
+inline Theme ParseTheme(std::string const& text)
+{
+    if (text == "raid")
+        return Theme::Raid;
+    if (text == "leveling")
+        return Theme::Leveling;
+    if (text == "merchant")
+        return Theme::Merchant;
+    if (text == "pvp")
+        return Theme::Pvp;
+    return Theme::None;
+}
+
+inline char const* ThemeName(Theme theme)
+{
+    switch (theme)
+    {
+        case Theme::Raid:
+            return "raid";
+        case Theme::Leveling:
+            return "leveling";
+        case Theme::Merchant:
+            return "merchant";
+        case Theme::Pvp:
+            return "pvp";
+        default:
+            return "";
+    }
+}
+
+// A command line cut into words. Double quotes keep a guild name with spaces in one word.
+inline std::vector<std::string> Words(std::string const& line)
+{
+    std::vector<std::string> words;
+    std::string word;
+    bool quoted = false;
+    bool open = false;
+    for (char c : line)
+    {
+        if (c == '"')
+        {
+            quoted = !quoted;
+            open = true;
+        }
+        else if (c == ' ' && !quoted)
+        {
+            if (open)
+                words.push_back(word);
+            word.clear();
+            open = false;
+        }
+        else
+        {
+            word += c;
+            open = true;
+        }
+    }
+    if (open)
+        words.push_back(word);
+    return words;
+}
+
+// The "rndbot" console commands that change a bot's level, gear or place.
+inline bool ProtectedCommand(std::string const& command)
+{
+    return command == "init" || command == "clear" || command == "level" || command == "levelup" ||
+           command == "refresh" || command == "teleport";
+}
+
+// What follows the command word: nothing (every bot), a name, or "force" and a name.
+struct Target
+{
+    std::string name = "%";
+    bool named = false;
+    bool forced = false;
+};
+
+inline Target ParseTarget(std::string const& rest)
+{
+    Target target;
+    std::vector<std::string> const words = Words(rest);
+    if (words.empty())
+        return target;
+    if (words[0] == "force" && words.size() > 1)
+    {
+        target.forced = true;
+        target.name = words[1];
+    }
+    else
+        target.name = words[0];
+    target.named = target.name != "%";
+    return target;
+}
+
+// A protected command reaches a permanent bot only when the bot is named and the word "force" is given.
+inline bool MayRun(bool protectedCommand, bool permanent, Target const& target)
+{
+    return !protectedCommand || !permanent || (target.named && target.forced);
+}
+
+// Whether a random bot suits a themed guild that takes random bots. minLevel and maxLevel are the guild's own
+// range (0: no bound). topLevel is the highest level a random bot may have now.
+inline bool FitsTheme(Theme theme, uint32_t level, uint32_t minLevel, uint32_t maxLevel, uint32_t topLevel,
+                      uint32_t professions)
+{
+    if (minLevel && level < minLevel)
+        return false;
+    if (maxLevel && level > maxLevel)
+        return false;
+    switch (theme)
+    {
+        case Theme::Raid:
+            return minLevel || maxLevel || level >= topLevel;
+        case Theme::Leveling:
+            return true;
+        case Theme::Merchant:
+            return professions >= 2;
+        case Theme::Pvp:
+            return level >= topLevel || level % 10 == 9;  // the top of a battleground bracket
+        default:
+            return false;
+    }
+}
+
+// A random bot without a guild may be put in a guild that has no theme, or in a themed one that is open and fits.
+inline bool MayAssign(bool themed, bool openToRandom, bool fits)
+{
+    return !themed || (openToRandom && fits);
+}
+
+// Leaders and officers stay in the world while a real player is online.
+inline bool KeepsOnline(Role role, bool realPlayerOnline)
+{
+    return realPlayerOnline && (role == Role::Leader || role == Role::Officer);
+}
+}  // namespace CoaPermanentRules
+
+#endif

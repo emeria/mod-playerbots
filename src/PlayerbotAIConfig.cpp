@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotAIConfig.h"
+#include "CoaPermanent.h"
 #include "BisListMgr.h"
 #include "CoaBotNames.h"
 #include "CoaBotRaces.h"
@@ -1059,6 +1060,8 @@ bool PlayerbotAIConfig::Initialize()
     }
     else
     {
+        // CoA home (#107): read first, the purges below keep the permanent bots and the themed guilds.
+        CoaPermanent::Load();
         RandomPlayerbotFactory::CreateRandomBots();
         if (World::IsStopped())
         {

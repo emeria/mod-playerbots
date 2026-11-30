@@ -5,6 +5,7 @@
  */
 
 #include "GuildTriggers.h"
+#include "CoaPermanent.h"
 #include "GuildMgr.h"
 #include "Playerbots.h"
 
@@ -31,6 +32,10 @@ bool LeaveLargeGuildTrigger::IsActive()
         return false;
 
     if (botAI->IsInRealGuild())
+        return false;
+
+    // CoA home (#107): nobody leaves a themed guild on its own, and a permanent bot leaves no guild.
+    if (CoaPermanent::IsThemed(bot->GetGuildId()) || CoaPermanent::IsPermanent(bot))
         return false;
 
     GuilderType type = botAI->GetGuilderType();

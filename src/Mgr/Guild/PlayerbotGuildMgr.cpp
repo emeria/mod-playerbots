@@ -5,6 +5,7 @@
  */
 
 #include "CoaWorldCharters.h"
+#include "CoaPermanent.h"  // CoA home: themed guilds
 #include "PlayerbotGuildMgr.h"
 
 #include "CoaWorldGuilds.h"  // CoA World: CoaWorldGuildSideMayCreate
@@ -106,7 +107,9 @@ std::string PlayerbotGuildMgr::AssignToGuild(Player* player)
     for (auto& keyValue : _guildCache)
     {
         GuildCache& cached = keyValue.second;
-        if (!cached.hasRealPlayer && cached.status == 1 && cached.faction == playerFaction)
+        // CoA home (#107): a themed guild takes a random bot only when it is open and the bot fits its theme.
+        if (!cached.hasRealPlayer && cached.status == 1 && cached.faction == playerFaction &&
+            CoaPermanent::MayAssign(keyValue.first, player))
             partiallyfilledguilds.push_back(&cached);
     }
 
@@ -120,7 +123,8 @@ std::string PlayerbotGuildMgr::AssignToGuild(Player* player)
         _guildCache.begin(), _guildCache.end(),
         [](std::pair<const uint32, GuildCache> const& pair)
         {
-            return !pair.second.hasRealPlayer;
+            // Themed guilds come on top of RandomBotGuildCount.
+            return !pair.second.hasRealPlayer && !CoaPermanent::IsThemed(pair.first);
         }
         );
 
@@ -130,7 +134,7 @@ std::string PlayerbotGuildMgr::AssignToGuild(Player* player)
         // Balanced generation (idea of Coralis, GPL-2.0): a new bot guild only for the side that has fewer.
         uint32 sideGuilds[2] = { 0, 0 };
         for (auto const& [id, cached] : _guildCache)
-            if (!cached.hasRealPlayer && cached.faction < 2)
+            if (!cached.hasRealPlayer && cached.faction < 2 && !CoaPermanent::IsThemed(id))
                 ++sideGuilds[cached.faction];
         if (!CoaWorldGuildSideMayCreate(playerFaction, sideGuilds[0], sideGuilds[1]))
             return "";
@@ -277,7 +281,9 @@ void PlayerbotGuildMgr::DeleteRandomBotGuilds()
 
             // The leader's account is checked instead of the 'add' event or anything else that depends on the
             // bot being online.
-            if (sPlayerbotAIConfig.IsInRandomAccountList(sCharacterCache->GetCharacterAccountIdByGuid(leader)))
+            // CoA home (#107): a themed guild is kept.
+            if (sPlayerbotAIConfig.IsInRandomAccountList(sCharacterCache->GetCharacterAccountIdByGuid(leader)) &&
+                !CoaPermanent::IsThemed(guildId))
                 guildsToDisband.push_back(guildId);
         } while (result->NextRow());
     }

@@ -20,6 +20,7 @@
 #include "CoaWorldLfgRoleFillRules.h"  // CoA World: a bot made to fit a party's missing role
 #include "CoaFreshStartRules.h"  // CoA home: HumanAccount, for the level cap's survey
 #include "CoaLevelBandRules.h"  // CoA home: the level bands the random bots are spread over
+#include "CoaPermanent.h"  // CoA home: permanent bots are never rebuilt, moved down or logged out first
 #include "Config.h"
 #include "AscensionRulesets.h"
 #include "BattlegroundUtils.h"
@@ -490,6 +491,8 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
     {
         AddRandomBots();
     }
+
+    CoaPermanentKeepOnline();
 
     if (sPlayerbotAIConfig.syncLevelWithPlayers && !players.empty())
     {
@@ -2093,6 +2096,8 @@ bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
     uint32 const cap = CoaLevelCap();
     if (!cap)
         return false;
+    if (CoaPermanent::IsPermanent(bot))
+        return false;  // #107: a permanent bot keeps its level, above the cap as well
 
     uint32 const level = bot->GetLevel();
     uint32 const minLevel = sPlayerbotAIConfig.randomBotMinLevel;
@@ -2163,6 +2168,34 @@ bool RandomPlayerbotMgr::CoaHoldLevelCap(Player* bot)
     RandomTeleportForLevel(bot);
     return true;
 }
+
+// CoA home (#107): the permanent leaders and officers come into the world while a real player is online, on top
+// of the bot count, and ProcessBot keeps them there. Checked once a minute. World thread.
+void RandomPlayerbotMgr::CoaPermanentKeepOnline()
+{
+    static time_t next = 0;
+    time_t const now = time(nullptr);
+    if (now < next)
+        return;
+    next = now + 60;
+
+    if (players.empty() || !sPlayerbotAIConfig.randomBotAutologin)
+        return;
+
+    for (uint32 guid : CoaPermanent::KeptOnline())
+    {
+        if (currentBots.contains(guid) || GetPlayerBot(guid) || CoaWorldIsBotHeld(guid))
+            continue;
+        ObjectGuid const full = ObjectGuid::Create<HighGuid::Player>(guid);
+        if (!sPlayerbotAIConfig.IsInRandomAccountList(sCharacterCache->GetCharacterAccountIdByGuid(full)))
+            continue;
+        SetEventValue(guid, "add", 1, sPlayerbotAIConfig.permanentlyInWorldTime);
+        SetEventValue(guid, "logout", 0, 0);
+        currentBots.insert(guid);
+        LOG_INFO("playerbots", "coa: permanent bot #{} comes online for the real players", guid);
+    }
+}
+
 void RandomPlayerbotMgr::ScheduleRandomize(uint32 bot, uint32 time) { SetEventValue(bot, "randomize", 1, time); }
 
 void RandomPlayerbotMgr::ScheduleTeleport(uint32 bot, uint32 time)
@@ -2217,6 +2250,9 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
     uint32 isValid = GetEventValue(bot, "add");
     // A bot of the mission bench stays in the world until its mission ends.
     if (!isValid && player && sCoaMissionMgr.IsOnMission(player))
+        isValid = 1;
+    // CoA home (#107): a permanent leader or officer stays while a real player is online.
+    if (!isValid && player && CoaPermanentRules::KeepsOnline(CoaPermanent::RoleOf(bot), !players.empty()))
         isValid = 1;
     if (!isValid)
     {
@@ -2475,6 +2511,12 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
     {
         // randomize
         uint32 randomize = GetEventValue(botId, "randomize");
+        // CoA home (#107): a permanent bot is never rebuilt. It keeps the level and gear it has.
+        if (!randomize && CoaPermanent::IsPermanent(botId))
+        {
+            ScheduleRandomize(botId, sPlayerbotAIConfig.maxRandomBotRandomizeTime);
+            randomize = 1;
+        }
         if (!randomize)
         {
             if (!HeavyAllowed())
@@ -3719,7 +3761,12 @@ bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, cha
 
     if (cmd == "reset")
     {
-        PlayerbotsDatabase.Execute(PlayerbotsDatabase.GetPreparedStatement(PLAYERBOTS_DEL_RANDOM_BOTS));
+        // CoA home (#107): the permanent bots keep their rows (timers and stored values).
+        std::string const permanent = CoaPermanent::GuidList();
+        if (permanent.empty())
+            PlayerbotsDatabase.Execute(PlayerbotsDatabase.GetPreparedStatement(PLAYERBOTS_DEL_RANDOM_BOTS));
+        else
+            PlayerbotsDatabase.Execute("DELETE FROM playerbots_random_bots WHERE bot NOT IN ({})", permanent);
         {
             std::lock_guard<std::mutex> lock(sRandomPlayerbotMgr.eventCacheLock);
             sRandomPlayerbotMgr.eventCache.clear();
@@ -3764,8 +3811,17 @@ bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, cha
         std::string const prefix = j->first;
         if (cmd.find(prefix) != 0)
             continue;
+        // The whole word: "levelup" is not "level" with a bot named "up".
+        if (cmd.size() > prefix.size() && cmd[prefix.size()] != ' ')
+            continue;
 
-        std::string const name = cmd.size() > prefix.size() + 1 ? cmd.substr(1 + prefix.size()) : "%";
+        // CoA home (#107): the commands that rebuild or move a bot skip the permanent bots, unless one is named
+        // with the word "force" ("rndbot init force Name").
+        bool const protectedCommand = CoaPermanentRules::ProtectedCommand(prefix);
+        CoaPermanentRules::Target const target =
+            CoaPermanentRules::ParseTarget(cmd.size() > prefix.size() + 1 ? cmd.substr(1 + prefix.size()) : "");
+        std::string const name = target.name;
+        uint32 skipped = 0;
 
         std::vector<uint32> botIds;
         for (std::vector<uint32>::iterator i = sPlayerbotAIConfig.randomBotAccounts.begin();
@@ -3788,10 +3844,22 @@ bool RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(ChatHandler* handler, cha
                     Player* bot = ObjectAccessor::FindPlayer(guid);
                     if (!bot)
                         continue;
+                    if (!CoaPermanentRules::MayRun(protectedCommand, CoaPermanent::IsPermanent(botId), target))
+                    {
+                        ++skipped;
+                        continue;
+                    }
 
                     botIds.push_back(botId);
                 } while (results->NextRow());
             }
+        }
+
+        if (skipped)
+        {
+            LOG_INFO("playerbots", "coa: {} permanent bots left alone by rndbot {}", skipped, prefix);
+            handler->PSendSysMessage("{} permanent bots left alone. To include one: rndbot {} force <name>", skipped,
+                                     prefix);
         }
 
         if (botIds.empty())
@@ -4249,7 +4317,7 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
         uint32 const levelCap = std::min<uint32>(sPlayerbotAIConfig.randomBotMaxLevel,
                                                  sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
         if (levelCap && bot->GetLevel() > levelCap && !PlayerbotFactory::SelfFoundAt(levelCap) &&
-            !PlayerbotFactory::IsSelfFoundBot(bot) && !InPlayersGroup(bot))
+            !PlayerbotFactory::IsSelfFoundBot(bot) && !InPlayersGroup(bot) && !CoaPermanent::IsPermanent(bot))
         {
             uint32 const oldLevel = bot->GetLevel();
             if (bot->IsMounted())
