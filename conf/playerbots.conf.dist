@@ -991,6 +991,8 @@ AiPlayerbot.CoaLevelBands = "1-20:40,21-40:40"
 # and guild: re-rolls, the rndbot console commands, level brackets, the level cap and the account
 # purge leave it alone. 0: the tables are ignored and those bots are ordinary random bots again.
 # `playerbots rndbot reload` reads the tables again.
+# A themed guild can be limited to some races (`.playerbots theme races "<guild>" <30,31|none>`)
+# and have a size of its own for random bots (`.playerbots theme size "<guild>" <members>`).
 # Default: 1
 AiPlayerbot.Permanent.Enable = 1
 

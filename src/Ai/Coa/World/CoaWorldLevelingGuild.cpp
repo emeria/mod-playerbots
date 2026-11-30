@@ -231,6 +231,8 @@ private:
         CoaPermanent::GuildTheme const theme = CoaPermanent::ThemeOf(guildId);
         if (theme.theme != Theme::Leveling || !InRange(player->GetLevel(), theme.minLevel, theme.maxLevel))
             return false;
+        if (!CoaPermanentRules::RaceAllowed(theme.races, player->getRace()))  // #184
+            return false;
 
         guild->HandleInviteMember(officer->GetSession(), player->GetName());
         if (player->GetGuildIdInvited() != guildId)

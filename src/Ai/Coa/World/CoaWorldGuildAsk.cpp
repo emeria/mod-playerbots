@@ -110,6 +110,9 @@ Guild* OfficerGuildFor(Player* bot, Player* player, bool& first)
     CoaPermanent::GuildTheme const theme = CoaPermanent::ThemeOf(guild->GetId());
     if (!CoaLevelingGuildRules::MayRecruit(theme.theme, player->GetLevel(), theme.minLevel, theme.maxLevel))
         return nullptr;
+    // #184: a guild with a race list (the Murloc tribes) recruits only those races.
+    if (!CoaPermanentRules::RaceAllowed(theme.races, player->getRace()))
+        return nullptr;
     first = CoaLevelingGuildRules::AnswersFirst(theme.theme, player->GetLevel(), theme.minLevel, theme.maxLevel);
     return guild;
 }

@@ -5,6 +5,7 @@
  */
 
 #include "GuildAcceptAction.h"
+#include "CoaPermanent.h"  // CoA home: guilds with a race list
 #include "Event.h"
 #include "GuildPackets.h"
 #include "PlayerbotSecurity.h"
@@ -37,6 +38,13 @@ bool GuildAcceptAction::Execute(Event event)
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
             "guild_accept_already_in_guild", "Sorry, I am in a guild already", {}));
+        accept = false;
+    }
+    else if (!CoaPermanent::RaceAllowed(guildId, bot->getRace()))
+    {
+        // CoA home (#184): a guild with a race list, like the Murloc tribes, isn't for this bot.
+        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "guild_accept_wrong_race", "Sorry, that guild only takes its own kind.", {}));
         accept = false;
     }
     else if (!botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, inviter, true))
