@@ -19,6 +19,9 @@
 #include "PlayerbotAIConfig.h"
 #include "SharedDefines.h"
 
+#include <map>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -62,13 +65,30 @@ void ApplyCoaBotSurnames()
                              accounts.count(fields[1].Get<uint32>()) != 0 });
         } while (result->NextRow());
 
-    // Mode 2 gives names nobody chose: the realm checks them as it checks a player's (reserved, profanity...).
+    // Names set for single bots (CoA home, emeria/coa-home-server#187: the members of a themed guild): they win
+    // over the mode.
+    std::map<uint64_t, std::string> given;
+    std::set<std::string> givenNames;
+    if (QueryResult result = PlayerbotsDatabase.Query("SELECT guid, name FROM playerbots_bot_names"))
+        do
+        {
+            Field* fields = result->Fetch();
+            std::string const name = fields[1].Get<std::string>();
+            given[fields[0].Get<uint32>()] = name;
+            givenNames.insert(name);
+        } while (result->NextRow());
+
+    // Mode 2 and the table give names nobody typed at the character screen: the realm checks them as it checks a
+    // player's (reserved, profanity...).
     uint32 skipped = 0;
     std::vector<CoaRename> const renames = CoaPlanBotRenames(
         rows, mode, list,
-        [mode](std::string const& name)
-        { return mode != COA_SURNAME_FAMILY || ObjectMgr::CheckPlayerName(name, false) == CHAR_NAME_SUCCESS; },
-        &skipped);
+        [mode, &givenNames](std::string const& name)
+        {
+            return (mode != COA_SURNAME_FAMILY && !givenNames.count(name)) ||
+                   ObjectMgr::CheckPlayerName(name, false) == CHAR_NAME_SUCCESS;
+        },
+        &skipped, given);
 
     // Friends, ignore lists, mail, guilds and arena teams hold the guid: only the names change. The name cache is
     // what /w, /invite, .summon and the name queries read; guild rosters and arena teams were loaded before this

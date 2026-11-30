@@ -171,10 +171,13 @@ inline std::string CoaNameKey(std::string const& name)
 // The renames that give every random bot the name of the mode. A name stays unique on the realm: a bot whose wanted
 // name is held (by a real player, an alt or another bot, renamed or not) keeps its own, and so does a bot whose
 // wanted name the realm refuses (accepted(name) false). Only names change, never a guid.
+// given holds a full name for single bots (table playerbots_bot_names, guid -> name): such a bot wants that name
+// in every mode, so a name set for it by hand is not taken back at the next start. An empty name counts as none.
 template <class Accepted>
 std::vector<CoaRename> CoaPlanBotRenames(std::vector<CoaNameRow> const& rows, uint32_t mode,
                                          std::vector<std::string> const& list, Accepted accepted,
-                                         uint32_t* kept = nullptr)
+                                         uint32_t* kept = nullptr,
+                                         std::map<uint64_t, std::string> const& given = {})
 {
     std::map<std::string, uint32_t> held;
     for (CoaNameRow const& row : rows)
@@ -186,7 +189,10 @@ std::vector<CoaRename> CoaPlanBotRenames(std::vector<CoaNameRow> const& rows, ui
     {
         if (!row.randomBot)
             continue;
-        std::string const wanted = CoaWantedBotName(row.name, mode, row.guid, list);
+        auto const own = given.find(row.guid);
+        std::string const wanted = own != given.end() && !own->second.empty()
+                                       ? own->second
+                                       : CoaWantedBotName(row.name, mode, row.guid, list);
         if (wanted == row.name)
             continue;
         // A change of case only ("Kegarink bot" -> "Kegarink Bot") frees nothing and takes nothing.

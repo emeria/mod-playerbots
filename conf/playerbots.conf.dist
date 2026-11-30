@@ -3719,6 +3719,8 @@ AiPlayerbot.CoaDataFiles = 1
 #                     2 - a family name, the same for a bot at every start, from
 #                         AiPlayerbot.CoaBotSurnameList ("Kegarink Ashford"); the SquidBots addon
 #                         then knows the bots by AiPlayerbot.CoaBotIdentify, on by itself.
+#                     A bot with a row in the table playerbots_bot_names carries that full name
+#                     in every mode (a taken or refused name is not given).
 
 AiPlayerbot.CoaBotSurname = 1
 

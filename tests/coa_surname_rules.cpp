@@ -122,6 +122,33 @@ int main()
         uint32_t kept = 0;
         assert(CoaPlanBotRenames(rows, 1, one, all, &kept).empty() && kept == 1);
     }
+    // 4. A name given to a single bot (playerbots_bot_names) wins over every mode and is kept at the next start.
+    {
+        std::map<uint64_t, std::string> const given{{10, "Kegarink Flaskborne"}, {11, "Doran Ashford"}, {12, ""}};
+        for (uint32_t mode : {0u, 1u, 2u})
+        {
+            std::vector<CoaNameRow> rows{{10, "Kegarink Bot", true}, {12, "Lia Bot", true}, {1, "Hero", false}};
+            uint32_t kept = 0;
+            apply(rows, CoaPlanBotRenames(rows, mode, one, all, &kept, given));
+            assert(rows[0].name == "Kegarink Flaskborne" && kept == 0);
+            // An empty name is no name: the bot follows the mode.
+            assert(rows[1].name == CoaWantedBotName("Lia Bot", mode, 12, one));
+            assert(rows[2].name == "Hero");
+            // The second start changes nothing.
+            assert(CoaPlanBotRenames(rows, mode, one, all, &kept, given).empty() && kept == 0);
+        }
+        // A given name that is taken or refused is not given, and a real player is never renamed.
+        std::vector<CoaNameRow> rows{{10, "Kegarink Bot", true}, {2, "Kegarink flaskborne", false}, {11, "Doran", false}};
+        uint32_t kept = 0;
+        assert(CoaPlanBotRenames(rows, 1, one, all, &kept, given).empty() && kept == 1);
+        rows = {{10, "Kegarink Bot", true}};
+        assert(CoaPlanBotRenames(rows, 1, one, [](std::string const& n) { return n != "Kegarink Flaskborne"; }, &kept,
+                                 given).empty() && kept == 1);
+        // Without the row the bot goes back to the name of the mode.
+        rows = {{10, "Kegarink Flaskborne", true}};
+        std::vector<CoaRename> const back = CoaPlanBotRenames(rows, 1, one, all, &kept);
+        assert(back.size() == 1 && back[0].to == "Kegarink Bot");
+    }
     // A bot's full name in a GM command.
     {
         auto resolve = [](std::string const& n) -> uint64_t { return n == "Tianor Bot" ? 4242 : 0; };
