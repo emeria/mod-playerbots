@@ -167,6 +167,16 @@ namespace
         handler.SendNotification(text);
     }
 
+    // The fronts as the skirmish command names them: "1 between Southshore and Tarren Mill (levels 20 to 32); 2 ...".
+    std::string FrontList()
+    {
+        std::string out;
+        for (size_t i = 0; i < FRONTS.size(); ++i)
+            out += Acore::StringFormat("{}{} {} (levels {} to {})", i ? "; " : "", i + 1, FRONTS[i].name,
+                uint32(FRONTS[i].minLevel), uint32(FRONTS[i].maxLevel));
+        return out;
+    }
+
     class PvpManager
     {
     public:
@@ -209,10 +219,17 @@ namespace
             UpdateDefences();
         }
 
-        bool StartSkirmish(Front const* only)
+        // why: when no skirmish starts, the reason in words for the one who asked (the command).
+        bool StartSkirmish(Front const* only, std::string* why = nullptr)
         {
             if (_skirmish.active)
+            {
+                if (why)
+                    *why = Acore::StringFormat("A skirmish is already running {} ({} bots, about {} minutes left). "
+                        "Only one runs at a time.", _skirmish.front->name, BorrowedCount(BOT_OWNER_PVP_SKIRMISH),
+                        std::max<int64>(1, _skirmishTimer / MINUTE_MS));
                 return false;
+            }
 
             // A front of the level of the real players online, preferring the one most of them fit.
             Front const* best = only;
@@ -233,15 +250,23 @@ namespace
                     }
                 }
                 if (!best)
+                {
+                    if (why)
+                        *why = "No front fits: a skirmish started without a front needs a real player of that front's "
+                               "level online, and a character in GM mode doesn't count. Name a front to start one "
+                               "anyway: " + FrontList();
                     return false;
+                }
             }
 
             Map* map = sMapMgr->CreateBaseMap(best->mapId);
-            if (!map)
-                return false;
             Position middle;
-            if (!MiddleGround(map, *best, middle))
+            if (!map || !MiddleGround(map, *best, middle))
+            {
+                if (why)
+                    *why = Acore::StringFormat("No open ground was found {} for the two sides to meet.", best->name);
                 return false;
+            }
 
             _skirmish.active = true;
             _skirmish.front = best;
@@ -761,15 +786,18 @@ public:
         {
             if (!*front || *front > FRONTS.size())
             {
-                handler->PSendSysMessage("Fronts 1 to {}.", FRONTS.size());
+                handler->SendSysMessage("No such front. The fronts: " + FrontList());
                 handler->SetSentErrorMessage(true);
                 return false;
             }
             only = &FRONTS[*front - 1];
         }
-        if (!settings.enabled || !Pvp().StartSkirmish(only))
+        std::string why;
+        if (!settings.enabled)
+            why = "World PvP is switched off (AiPlayerbot.CoaWorld.WorldPvp.Enable = 0).";
+        if (!settings.enabled || !Pvp().StartSkirmish(only, &why))
         {
-            handler->SendSysMessage("No skirmish started: switched off, one already running, or no front fits.");
+            handler->SendSysMessage("No skirmish started. " + why);
             handler->SetSentErrorMessage(true);
             return false;
         }
