@@ -18,6 +18,7 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "QueryCallback.h"
+#include "QueryResult.h"
 #include "QuestDef.h"
 #include "ReputationMgr.h"
 #include "SharedDefines.h"
