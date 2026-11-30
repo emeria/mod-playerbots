@@ -30,6 +30,19 @@ bool IsPermanent(Player const* bot);
 CoaPermanentRules::Role RoleOf(uint32 guidLow);
 
 bool IsThemed(uint32 guildId);
+
+// A themed guild's row. theme None: the guild has no theme.
+struct GuildTheme
+{
+    CoaPermanentRules::Theme theme = CoaPermanentRules::Theme::None;
+    bool openToRandom = false;
+    uint32 minLevel = 0;
+    uint32 maxLevel = 0;
+};
+GuildTheme ThemeOf(uint32 guildId);
+// The ids of the guilds with that theme.
+std::vector<uint32> GuildsOf(CoaPermanentRules::Theme theme);
+
 // Whether a random bot without a guild may be put in this guild (PlayerbotGuildMgr::AssignToGuild).
 bool MayAssign(uint32 guildId, Player* bot);
 

@@ -159,8 +159,13 @@ inline bool MayRun(bool protectedCommand, bool permanent, Target const& target)
     return !protectedCommand || !permanent || (target.named && target.forced);
 }
 
+// A leveling guild is for characters under 30 unless its row gives a max_level of its own.
+constexpr uint32_t LEVELING_TOP_DEFAULT = 29;
+inline uint32_t LevelingTop(uint32_t maxLevel) { return maxLevel ? maxLevel : LEVELING_TOP_DEFAULT; }
+
 // Whether a random bot suits a themed guild that takes random bots. minLevel and maxLevel are the guild's own
-// range (0: no bound). topLevel is the highest level a random bot may have now.
+// range (0: no bound, except a leveling guild's top: LevelingTop). topLevel is the highest level a random bot may
+// have now.
 inline bool FitsTheme(Theme theme, uint32_t level, uint32_t minLevel, uint32_t maxLevel, uint32_t topLevel,
                       uint32_t professions)
 {
@@ -173,7 +178,7 @@ inline bool FitsTheme(Theme theme, uint32_t level, uint32_t minLevel, uint32_t m
         case Theme::Raid:
             return minLevel || maxLevel || level >= topLevel;
         case Theme::Leveling:
-            return true;
+            return level <= LevelingTop(maxLevel);
         case Theme::Merchant:
             return professions >= 2;
         case Theme::Pvp:
