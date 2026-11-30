@@ -40,6 +40,7 @@
 
 #include "CoaArtisans.h"
 #include "CoaLive.h"
+#include "CoaPermanent.h"
 #include "CoaWorldBots.h"
 
 #include "AuctionHouseMgr.h"
@@ -1638,6 +1639,30 @@ namespace
                 "guilde sympa <{}> recrute, on aide pour les qu\u00eates et l'artisanat",
                 "<{}> recrute ! raids plus tard, donjons maintenant. /w pour une invit",
             };
+            // CoA home (#107): a leveling guild says who it is for, in its own words.
+            CoaPermanent::GuildTheme const theme = CoaPermanent::ThemeOf(guild->GetId());
+            if (theme.theme == CoaPermanentRules::Theme::Leveling)
+            {
+                static char const* const levelingCalls[] = {
+                    "<{}> helps new characters up to level {}: groups for quests, gear, answers. /w me for an invite",
+                    "new here? <{}> is a leveling guild (up to level {}), we group and help out. whisper me",
+                    "<{}> recruiting characters up to level {}, we level together. /w me",
+                };
+                static char const* const levelingCallsFr[] = {
+                    "<{}> aide les nouveaux personnages jusqu'au niveau {} : groupes pour les quêtes, équipement, "
+                    "réponses. /w moi pour une invit",
+                    "nouveau ici ? <{}> est une guilde de leveling (jusqu'au niveau {}), on groupe et on aide. chuchotez-moi",
+                    "<{}> recrute des personnages jusqu'au niveau {}, on monte ensemble. /w moi",
+                };
+                if (!CoaWorld::BotChatOn())
+                    return;
+                CoaWorldGuildAsk::RecruitCall(bot);
+                if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+                    botAI->SayToChannel(Acore::StringFormat(BotsFrench() ? Pick(levelingCallsFr) : Pick(levelingCalls),
+                                                            guild->GetName(), CoaPermanentRules::LevelingTop(theme.maxLevel)),
+                                        GENERAL);
+                return;
+            }
             if (BotLine(bot, "guild_recruit", { { "guild", guild->GetName() } }))
             {
                 CoaWorldGuildAsk::RecruitCall(bot);

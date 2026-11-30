@@ -25,6 +25,8 @@
 
 #include "CoaWorldGuildAsk.h"
 
+#include "CoaLevelingGuildRules.h"
+#include "CoaPermanent.h"
 #include "CoaWorldBots.h"
 #include "CoaWorldGuildAskRules.h"
 
@@ -94,6 +96,21 @@ Guild* OfficerGuild(Player* bot)
         !guild->HasRankRight(bot, GR_RIGHT_INVITE) ||
         !GuildHasPlace(guild->GetMemberSize(), sWorld->getIntConfig(CONFIG_GUILD_MEMBER_LIMIT)))
         return nullptr;
+    return guild;
+}
+
+// CoA home (#107): the officer's guild when it may take this player. A leveling guild keeps to its level range;
+// "first" is set when it is the guild for a player of that level.
+Guild* OfficerGuildFor(Player* bot, Player* player, bool& first)
+{
+    first = false;
+    Guild* guild = OfficerGuild(bot);
+    if (!guild)
+        return nullptr;
+    CoaPermanent::GuildTheme const theme = CoaPermanent::ThemeOf(guild->GetId());
+    if (!CoaLevelingGuildRules::MayRecruit(theme.theme, player->GetLevel(), theme.minLevel, theme.maxLevel))
+        return nullptr;
+    first = CoaLevelingGuildRules::AnswersFirst(theme.theme, player->GetLevel(), theme.minLevel, theme.maxLevel);
     return guild;
 }
 
@@ -182,21 +199,25 @@ private:
             return;
 
         // The bot the player whispered when it may invite; else the nearest officer of the player's side: near
-        // (aloud), else in the same zone, else anywhere.
+        // (aloud), else in the same zone, else anywhere. A leveling guild's officers answer players of its level
+        // range only, and before the other guilds' (#107).
         std::vector<Player*> best;
         int bestRank = 3;
+        bool first = false;
         Player* whispered = ask.officer ? ObjectAccessor::FindConnectedPlayer(ask.officer) : nullptr;
-        if (whispered && whispered->GetTeamId() == player->GetTeamId() && OfficerGuild(whispered))
+        if (whispered && whispered->GetTeamId() == player->GetTeamId() && OfficerGuildFor(whispered, player, first))
             best.push_back(whispered);
         for (auto const& [botGuid, bot] : RandomBots())
         {
             if (!best.empty() && best.front() == whispered)
                 break;
-            if (!bot || bot->GetTeamId() != player->GetTeamId() || !OfficerGuild(bot))
+            if (!bot || bot->GetTeamId() != player->GetTeamId() || !OfficerGuildFor(bot, player, first))
                 continue;
             int rank = 2;
             if (bot->GetMapId() == player->GetMapId() && bot->GetZoneId() == player->GetZoneId())
                 rank = bot->IsWithinDistInMap(player, NEAR_YARDS) ? 0 : 1;
+            if (first)
+                rank -= 3;
             if (rank < bestRank)
             {
                 bestRank = rank;
@@ -228,7 +249,8 @@ private:
         Player* officer = ObjectAccessor::FindConnectedPlayer(answer.officer);
         if (!IsHuman(player) || !player->IsInWorld() || player->GetGuildId() || player->GetGuildIdInvited())
             return true;
-        Guild* guild = OfficerGuild(officer);
+        bool first = false;
+        Guild* guild = officer ? OfficerGuildFor(officer, player, first) : nullptr;
         if (!guild)
             return true;
 

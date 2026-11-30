@@ -9,6 +9,7 @@
 #include "CoaMoveAudit.h"
 #include "CoaTrust.h"
 #include "CoaWorldGuilds.h"
+#include "CoaWorldLevelingGuild.h"
 #include "CoaWorldAiBudget.h"
 #include <chrono>
 #include "CoaWorldBgPace.h"
@@ -332,6 +333,10 @@ public:
 
         // CoA World (Guilds.GearAsk): "yes"/"no" to a guildmate's offer of gear.
         if (CoaWorldGuildGiftWhisper(player, receiver, msg))
+            return true;
+
+        // CoA home (#107): "yes"/"no" to a leveling guild member's offer to group or to join the guild.
+        if (CoaWorldLevelingGuildWhisper(player, receiver, msg))
             return true;
 
         // CoA Live: a stranger's whisper to a random bot gets a human answer, not a command.

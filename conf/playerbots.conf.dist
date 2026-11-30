@@ -994,6 +994,26 @@ AiPlayerbot.CoaLevelBands = "1-20:40,21-40:40"
 # Default: 1
 AiPlayerbot.Permanent.Enable = 1
 
+# The guild theme "leveling" (`.playerbots theme set "<guild>" leveling [open 0|1] [min level]
+# [max level]`). The guild is for characters of its level range; without a max level, for
+# characters under 30. Needs AiPlayerbot.Permanent.Enable.
+#   Enable:     0 turns off everything below. The guild's officers still answer only players of
+#               its range who ask for a guild.
+#   GroupOffer: a member within 60 yards of a real player of the range who plays alone whispers
+#               an offer to group. On "yes" it joins the player's party, at its own level.
+#   Recruit:    an officer in the zone of a real player of the range who has no guild whispers
+#               an offer of the guild. On "yes" it sends the invitation.
+#   Leave:      a random-bot member above the range says goodbye in guild chat and leaves. Real
+#               players, permanent bots and the leader stay.
+#   RestHours:  hours before the same player gets the same kind of offer again (1 to 720).
+# The two offers need the bots' chat (AiPlayerbot.CoaLive.Chat.Enable).
+# Default: 1, 1, 1, 1, 12
+AiPlayerbot.Permanent.Leveling.Enable = 1
+AiPlayerbot.Permanent.Leveling.GroupOffer = 1
+AiPlayerbot.Permanent.Leveling.Recruit = 1
+AiPlayerbot.Permanent.Leveling.Leave = 1
+AiPlayerbot.Permanent.Leveling.RestHours = 12
+
 # Concentrate randombots teleporting into level-appropriate open-world zones that hold a real
 # (non-GM) player. Falls back to normal teleporting behaviour when no player's zone matches.
 # Best paired with AiPlayerbot.SyncLevelWithPlayers.

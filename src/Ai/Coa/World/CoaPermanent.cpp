@@ -32,13 +32,7 @@ namespace
 using CoaPermanentRules::Role;
 using CoaPermanentRules::Theme;
 
-struct ThemedGuild
-{
-    Theme theme = Theme::None;
-    bool openToRandom = false;
-    uint32 minLevel = 0;
-    uint32 maxLevel = 0;
-};
+using ThemedGuild = GuildTheme;
 
 // Written on the world thread (startup, reload, the two commands), read from the map update threads too.
 std::shared_mutex g_lock;
@@ -146,6 +140,27 @@ bool IsThemed(uint32 guildId)
 {
     std::shared_lock<std::shared_mutex> lock(g_lock);
     return g_on && guildId && g_guilds.count(guildId) != 0;
+}
+
+GuildTheme ThemeOf(uint32 guildId)
+{
+    std::shared_lock<std::shared_mutex> lock(g_lock);
+    if (!g_on || !guildId)
+        return {};
+    auto const itr = g_guilds.find(guildId);
+    return itr == g_guilds.end() ? GuildTheme{} : itr->second;
+}
+
+std::vector<uint32> GuildsOf(Theme theme)
+{
+    std::vector<uint32> ids;
+    std::shared_lock<std::shared_mutex> lock(g_lock);
+    if (!g_on)
+        return ids;
+    for (auto const& [id, guild] : g_guilds)
+        if (guild.theme == theme)
+            ids.push_back(id);
+    return ids;
 }
 
 bool MayAssign(uint32 guildId, Player* bot)
