@@ -11,7 +11,7 @@
 #include "CreatureData.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
-#include "GameObjectData.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "ItemTemplate.h"
 #include "Log.h"
