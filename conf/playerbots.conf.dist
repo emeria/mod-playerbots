@@ -1005,6 +1005,15 @@ AiPlayerbot.Permanent.Enable = 1
 AiPlayerbot.CoaGuildTalk.MurlocChance = 25
 AiPlayerbot.CoaGuildTalk.MurlocRaces = "30,31"
 
+# Deckard Cain, the NPC beside each city's guild master (world SQL 2026_11_30_00_coa_deckard_cain.sql). His menu
+# puts a player in a bot guild of the player's side, or back in the players' guild, with no invitation. A guild
+# with a race list is shown only to those races, and a leveling guild only to its level range.
+#   Enable:    0: he still stands there and greets, with an empty menu. Read again on ".reload config".
+#   HomeGuild: the players' guild he offers to go back to. Empty: no such line.
+# Default: 1, "There Is No Cow Level"
+AiPlayerbot.CoaCain.Enable = 1
+AiPlayerbot.CoaCain.HomeGuild = "There Is No Cow Level"
+
 # The guild theme "leveling" (`.playerbots theme set "<guild>" leveling [open 0|1] [min level]
 # [max level]`). The guild is for characters of its level range; without a max level, for
 # characters under 30. Needs AiPlayerbot.Permanent.Enable.
