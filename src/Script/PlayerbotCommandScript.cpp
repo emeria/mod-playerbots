@@ -7,6 +7,7 @@
 #include "BattleGroundTactics.h"
 #include "Chat.h"
 #include "CoaNamedBuilds.h"
+#include "ObjectAccessor.h"
 #include "CoaReborn.h"
 #include "CoaSpecialization.h"
 #include "CoaWildcard.h"
@@ -98,7 +99,8 @@ public:
     // another tree; reload reads playerbots_coa_wcr_builds again.
     // .playerbots coa build [<key>|none|reload] : game masters only, the named builds of the selected bot's class and
     // the one it has; a key gives it that build, none its level build back; reload reads playerbots_coa_named_builds
-    // again.
+    // again. .playerbots coa build guid <guid> [<key>|none] : the same for a bot online by its guid, also from the
+    // console.
     static bool HandleCoaRecruitCommand(ChatHandler* handler, char const* args)
     {
         Player* master = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
@@ -109,9 +111,10 @@ public:
 
         // The server console (and SOAP) may regear the bots, nothing else: the rest needs a player to group with.
         bool const console = !handler->GetSession();
-        if (console && wanted != "regear")
+        if (console && wanted != "regear" && wanted != "build")
         {
-            handler->SendSysMessage("From the console: .playerbots coa regear [level].");
+            handler->SendSysMessage("From the console: .playerbots coa regear [level], "
+                                    ".playerbots coa build guid <guid> [<key>|none], .playerbots coa build reload.");
             return true;
         }
         bool const gameMaster = console || handler->GetSession()->GetSecurity() >= SEC_GAMEMASTER;
@@ -265,14 +268,34 @@ public:
             return;
         }
 
-        Player* bot = handler->getSelectedPlayer();
+        // "guid <guid> [<key>|none]": a bot online by its character guid, for the console and for scripts, which
+        // have no selection.
+        Player* bot = nullptr;
+        std::string rest = args;
+        if (args.rfind("guid ", 0) == 0)
+        {
+            std::istringstream in(args.substr(5));
+            uint32 low = 0;
+            in >> low;
+            rest.clear();
+            std::getline(in >> std::ws, rest);
+            bot = low ? ObjectAccessor::FindPlayerByLowGUID(low) : nullptr;
+            if (!bot || !GET_PLAYERBOT_AI(bot))
+            {
+                handler->PSendSysMessage("No bot online with the guid {}.", low);
+                return;
+            }
+        }
+        else if (handler->GetSession())
+            bot = handler->getSelectedPlayer();
         if (!bot || !GET_PLAYERBOT_AI(bot))
         {
-            handler->SendSysMessage("Select a bot: .playerbots coa build [<key>|none|reload]");
+            handler->SendSysMessage("Select a bot: .playerbots coa build [<key>|none|reload], or name one: "
+                                    ".playerbots coa build guid <guid> [<key>|none]");
             return;
         }
         // Each line starts with the bot's name, as the wcr answers do: GmPanel reads them from the system chat.
-        for (std::string const& line : CoaNamedBuildCommand(bot, args))
+        for (std::string const& line : CoaNamedBuildCommand(bot, rest))
             handler->PSendSysMessage("{}: {}", bot->GetName(), line);
     }
 
