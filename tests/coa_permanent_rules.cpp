@@ -53,6 +53,32 @@ int main()
     assert(MayAssign(false, false, false));
     assert(!MayAssign(true, false, true) && !MayAssign(true, true, false) && MayAssign(true, true, true));
 
+    // #184: a race list is ids with anything between them; an id is taken once, and 0 or a number over 255 is not one.
+    std::vector<uint8_t> const tribe = ParseRaces("30");
+    assert(tribe.size() == 1 && tribe[0] == 30);
+    std::vector<uint8_t> const two = ParseRaces(" 30, 31 ,30,0,999,");
+    assert(two.size() == 2 && two[0] == 30 && two[1] == 31);
+    assert(ParseRaces("").empty() && ParseRaces("none").empty());
+    assert(RacesText(two) == "30,31" && RacesText({}).empty() && ParseRaces(RacesText(two)) == two);
+
+    // No list: every race. A list: only those.
+    assert(RaceAllowed({}, 1) && RaceAllowed(tribe, 30) && !RaceAllowed(tribe, 31) && !RaceAllowed(tribe, 1));
+    assert(RaceAllowed(two, 31));
+
+    // A guild with a size of its own is full at that size; 0 is no size.
+    assert(HasRoom(29, 30) && !HasRoom(30, 30) && !HasRoom(31, 30) && HasRoom(500, 0));
+
+    // A tribe takes a Murloc of any level, where the PvP theme alone wants the top of a bracket.
+    assert(!FitsTheme(Theme::Pvp, 23, 0, 0, 60, 0));
+    assert(FitsGuild(Theme::Pvp, tribe, 30, 23, 0, 0, 60, 0) && FitsGuild(Theme::Pvp, tribe, 30, 1, 0, 0, 60, 0));
+    assert(!FitsGuild(Theme::Pvp, tribe, 31, 60, 0, 0, 60, 0) && !FitsGuild(Theme::Pvp, tribe, 1, 59, 0, 0, 60, 0));
+    // Its own level range still holds, and a guild with no theme takes nobody.
+    assert(FitsGuild(Theme::Pvp, tribe, 30, 20, 10, 40, 60, 0) && !FitsGuild(Theme::Pvp, tribe, 30, 9, 10, 40, 60, 0));
+    assert(!FitsGuild(Theme::Pvp, tribe, 30, 41, 10, 40, 60, 0) && !FitsGuild(Theme::None, tribe, 30, 20, 0, 0, 60, 0));
+    // Without a list a guild keeps to its theme.
+    assert(FitsGuild(Theme::Pvp, {}, 1, 19, 0, 0, 60, 0) && !FitsGuild(Theme::Pvp, {}, 1, 23, 0, 0, 60, 0));
+    assert(FitsGuild(Theme::Merchant, {}, 30, 20, 0, 0, 60, 2) && !FitsGuild(Theme::Merchant, {}, 30, 20, 0, 0, 60, 1));
+
     assert(KeepsOnline(Role::Leader, true) && KeepsOnline(Role::Officer, true));
     assert(!KeepsOnline(Role::Member, true) && !KeepsOnline(Role::Leader, false) && !KeepsOnline(Role::None, true));
 

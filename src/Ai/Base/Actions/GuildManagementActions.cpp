@@ -7,6 +7,7 @@
 #include "GuildManagementActions.h"
 #include "BroadcastHelper.h"
 #include "CoaLive.h"
+#include "CoaPermanent.h"  // CoA home: guilds with a race list
 #include "GuildMgr.h"
 #include "GuildPackets.h"
 #include "Playerbots.h"
@@ -95,8 +96,9 @@ bool GuildInviteAction::isUseful()
 
 bool GuildInviteAction::PlayerIsValid(Player* member)
 {
-    return !member->GetGuildId() && (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD) ||
-                                     (bot->GetTeamId() == member->GetTeamId()));
+    // CoA home (#184): a guild with a race list invites only those races.
+    return !member->GetGuildId() && CoaPermanent::RaceAllowed(bot->GetGuildId(), member->getRace()) &&
+           (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD) || (bot->GetTeamId() == member->GetTeamId()));
 }
 
 bool GuildPromoteAction::isUseful()

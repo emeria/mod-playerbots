@@ -90,8 +90,15 @@ void Load()
             } while (result->NextRow());
         }
 
-        if (QueryResult result = PlayerbotsDatabase.Query(
-                "SELECT guildid, theme, open_to_random, min_level, max_level FROM playerbots_themed_guilds"))
+        // #184 added races and max_members. A database without that update fails the first query (the error is
+        // logged) and is read the old way, so the themed guilds keep their guards either way.
+        QueryResult result = PlayerbotsDatabase.Query(
+            "SELECT guildid, theme, open_to_random, min_level, max_level, races, max_members FROM playerbots_themed_guilds");
+        bool const wide = result != nullptr;
+        if (!result)
+            result = PlayerbotsDatabase.Query(
+                "SELECT guildid, theme, open_to_random, min_level, max_level FROM playerbots_themed_guilds");
+        if (result)
         {
             do
             {
@@ -101,6 +108,11 @@ void Load()
                 guild.openToRandom = fields[2].Get<uint8>() != 0;
                 guild.minLevel = fields[3].Get<uint8>();
                 guild.maxLevel = fields[4].Get<uint8>();
+                if (wide)
+                {
+                    guild.races = CoaPermanentRules::ParseRaces(fields[5].Get<std::string>());
+                    guild.maxMembers = fields[6].Get<uint16>();
+                }
                 if (guild.theme != Theme::None)
                     guilds[fields[0].Get<uint32>()] = guild;
             } while (result->NextRow());
@@ -151,6 +163,15 @@ GuildTheme ThemeOf(uint32 guildId)
     return itr == g_guilds.end() ? GuildTheme{} : itr->second;
 }
 
+bool RaceAllowed(uint32 guildId, uint8 race)
+{
+    std::shared_lock<std::shared_mutex> lock(g_lock);
+    if (!g_on || !guildId)
+        return true;
+    auto const itr = g_guilds.find(guildId);
+    return itr == g_guilds.end() || CoaPermanentRules::RaceAllowed(itr->second.races, race);
+}
+
 std::vector<uint32> GuildsOf(Theme theme)
 {
     std::vector<uint32> ids;
@@ -177,12 +198,17 @@ bool MayAssign(uint32 guildId, Player* bot)
     }
     if (!bot || !guild.openToRandom)
         return false;
+    // #184: a guild with a size of its own is full at that size.
+    if (guild.maxMembers)
+        if (Guild* found = sGuildMgr->GetGuildById(guildId))
+            if (!CoaPermanentRules::HasRoom(found->GetMemberSize(), guild.maxMembers))
+                return false;
 
     uint32 topLevel = sPlayerbotAIConfig.randomBotMaxLevel;
     if (uint32 const cap = sRandomPlayerbotMgr.CoaLevelCap())
         topLevel = std::min(topLevel, cap);
-    bool const fits = CoaPermanentRules::FitsTheme(guild.theme, bot->GetLevel(), guild.minLevel, guild.maxLevel,
-                                                   topLevel, Professions(bot));
+    bool const fits = CoaPermanentRules::FitsGuild(guild.theme, guild.races, bot->getRace(), bot->GetLevel(),
+                                                   guild.minLevel, guild.maxLevel, topLevel, Professions(bot));
     return CoaPermanentRules::MayAssign(true, guild.openToRandom, fits);
 }
 
@@ -323,18 +349,24 @@ bool HandleThemeCommand(ChatHandler* handler, char const* args)
         for (auto const& [id, themed] : rows)
         {
             Guild* guild = sGuildMgr->GetGuildById(id);
-            handler->PSendSysMessage("{} (id {}): {}, {}, levels {} to {}", guild ? guild->GetName() : "no such guild",
-                                     id, CoaPermanentRules::ThemeName(themed.theme),
+            handler->PSendSysMessage("{} (id {}): {}, {}, levels {} to {}, races {}, size {}",
+                                     guild ? guild->GetName() : "no such guild", id,
+                                     CoaPermanentRules::ThemeName(themed.theme),
                                      themed.openToRandom ? "open to random bots" : "closed to random bots",
-                                     themed.minLevel, themed.maxLevel);
+                                     themed.minLevel, themed.maxLevel,
+                                     themed.races.empty() ? std::string("any")
+                                                          : CoaPermanentRules::RacesText(themed.races),
+                                     themed.maxMembers);
         }
         return true;
     }
 
-    if ((verb != "set" && verb != "clear") || words.size() < 2 || (verb == "set" && words.size() < 3))
+    bool const known = verb == "set" || verb == "clear" || verb == "races" || verb == "size";
+    if (!known || words.size() < 2 || (verb != "clear" && words.size() < 3))
     {
         handler->SendSysMessage("Usage: .playerbots theme set \"<guild>\" <raid|leveling|merchant|pvp> [open 0|1] "
-                                "[min level] [max level] | clear \"<guild>\" | list");
+                                "[min level] [max level] | races \"<guild>\" <30,31|none> | size \"<guild>\" <members> "
+                                "| clear \"<guild>\" | list");
         return true;
     }
 
@@ -357,7 +389,57 @@ bool HandleThemeCommand(ChatHandler* handler, char const* args)
         return true;
     }
 
+    // What the guild has now: "set" keeps its races and size, and "races" and "size" need a theme to hang on.
     ThemedGuild themed;
+    bool hasTheme = false;
+    {
+        std::shared_lock<std::shared_mutex> lock(g_lock);
+        auto const itr = g_guilds.find(id);
+        if (itr != g_guilds.end())
+        {
+            themed = itr->second;
+            hasTheme = true;
+        }
+    }
+
+    // #184: the races the guild takes, and its own size.
+    if (verb == "races" || verb == "size")
+    {
+        if (!hasTheme)
+        {
+            handler->PSendSysMessage("{} has no theme. Give it one first with \"theme set\".", guild->GetName());
+            return true;
+        }
+        if (verb == "races")
+        {
+            themed.races = CoaPermanentRules::ParseRaces(words[2]);
+            if (themed.races.empty() && words[2] != "none")
+            {
+                handler->SendSysMessage("The races are race ids with commas between them (30,31), or none.");
+                return true;
+            }
+            PlayerbotsDatabase.Execute("UPDATE playerbots_themed_guilds SET races = '{}' WHERE guildid = {}",
+                                       CoaPermanentRules::RacesText(themed.races), id);
+            handler->PSendSysMessage("{} takes {}.", guild->GetName(),
+                                     themed.races.empty()
+                                         ? std::string("every race")
+                                         : "only the races " + CoaPermanentRules::RacesText(themed.races));
+        }
+        else
+        {
+            themed.maxMembers = std::min<uint32>(1000, uint32(std::strtoul(words[2].c_str(), nullptr, 10)));
+            PlayerbotsDatabase.Execute("UPDATE playerbots_themed_guilds SET max_members = {} WHERE guildid = {}",
+                                       themed.maxMembers, id);
+            if (themed.maxMembers)
+                handler->PSendSysMessage("{} takes random bots up to {} members.", guild->GetName(), themed.maxMembers);
+            else
+                handler->PSendSysMessage("{} has no size of its own.", guild->GetName());
+        }
+        std::unique_lock<std::shared_mutex> lock(g_lock);
+        g_guilds[id] = themed;
+        return true;
+    }
+
     themed.theme = CoaPermanentRules::ParseTheme(words[2]);
     if (themed.theme == Theme::None)
     {
@@ -372,7 +454,7 @@ bool HandleThemeCommand(ChatHandler* handler, char const* args)
     themed.minLevel = number(4);
     themed.maxLevel = number(5);
 
-    // The settings column (per-theme JSON, written by the setup script) is kept as it is.
+    // The settings column (per-theme JSON, written by the setup script), races and max_members are kept as they are.
     PlayerbotsDatabase.Execute(
         "INSERT INTO playerbots_themed_guilds (guildid, theme, open_to_random, min_level, max_level) "
         "VALUES ({}, '{}', {}, {}, {}) ON DUPLICATE KEY UPDATE theme = VALUES(theme), "

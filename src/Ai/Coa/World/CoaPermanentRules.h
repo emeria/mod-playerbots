@@ -188,6 +188,74 @@ inline bool FitsTheme(Theme theme, uint32_t level, uint32_t minLevel, uint32_t m
     }
 }
 
+// CoA home (emeria/coa-home-server#184): a themed guild can be limited to some races, as the two Murloc tribes
+// are. The list is text in the table: "30" or "30,31". No list: every race.
+inline std::vector<uint8_t> ParseRaces(std::string const& text)
+{
+    std::vector<uint8_t> races;
+    uint32_t value = 0;
+    bool open = false;
+    auto const close = [&]()
+    {
+        if (open && value >= 1 && value <= 255)
+        {
+            bool known = false;
+            for (uint8_t race : races)
+                known = known || race == value;
+            if (!known)
+                races.push_back(uint8_t(value));
+        }
+        value = 0;
+        open = false;
+    };
+    for (char c : text)
+    {
+        if (c >= '0' && c <= '9')
+        {
+            value = value > 1000 ? value : value * 10 + uint32_t(c - '0');
+            open = true;
+        }
+        else
+            close();
+    }
+    close();
+    return races;
+}
+
+inline std::string RacesText(std::vector<uint8_t> const& races)
+{
+    std::string text;
+    for (uint8_t race : races)
+        text += (text.empty() ? "" : ",") + std::to_string(race);
+    return text;
+}
+
+inline bool RaceAllowed(std::vector<uint8_t> const& races, uint8_t race)
+{
+    if (races.empty())
+        return true;
+    for (uint8_t allowed : races)
+        if (allowed == race)
+            return true;
+    return false;
+}
+
+// A guild can have a size of its own (the tribes: 30). 0: no size of its own.
+inline bool HasRoom(uint32_t members, uint32_t maxMembers) { return !maxMembers || members < maxMembers; }
+
+// Whether a random bot suits a themed guild. A guild with a race list takes any bot of those races inside its
+// level range: the race is what its members share, and the theme's own level rule would keep most of them out.
+// A guild without a list keeps to FitsTheme.
+inline bool FitsGuild(Theme theme, std::vector<uint8_t> const& races, uint8_t race, uint32_t level, uint32_t minLevel,
+                      uint32_t maxLevel, uint32_t topLevel, uint32_t professions)
+{
+    if (!RaceAllowed(races, race))
+        return false;
+    if (races.empty())
+        return FitsTheme(theme, level, minLevel, maxLevel, topLevel, professions);
+    return theme != Theme::None && (!minLevel || level >= minLevel) && (!maxLevel || level <= maxLevel);
+}
+
 // A random bot without a guild may be put in a guild that has no theme, or in a themed one that is open and fits.
 inline bool MayAssign(bool themed, bool openToRandom, bool fits)
 {
