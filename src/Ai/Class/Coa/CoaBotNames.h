@@ -13,7 +13,8 @@
 std::string CoaBotName(std::string const& firstName);
 
 // Gives every random bot the surname of AiPlayerbot.CoaBotSurname (none, "Bot" or its family name), whatever it
-// carried before. Run at startup, once the random bots exist and before any of them logs in.
+// carried before. A bot with a row in playerbots_bot_names gets that name instead, in every mode.
+// Run at startup, once the random bots exist and before any of them logs in.
 void ApplyCoaBotSurnames();
 
 #endif
