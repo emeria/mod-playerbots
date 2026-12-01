@@ -377,32 +377,49 @@ public:
 };
 
 // A themed guild with a race list (the Murloc tribes, emeria/coa-home-server#184) takes no character of another
-// race, whoever invites: a player with the invite right, or a bot. The inviter is told why; nothing reaches the
-// invited character.
+// race, whoever invites: a player with the invite right, a bot, or a GM with .guild invite (#236). The inviter is
+// told why; nothing reaches the invited character.
+std::string RaceRefusal(Guild const* guild, std::string const& name, LocaleConstant locale)
+{
+    std::vector<std::string> names;
+    for (uint8 race : CoaPermanent::ThemeOf(guild->GetId()).races)
+        if (ChrRacesEntry const* entry = sChrRacesStore.LookupEntry(race))
+            if (char const* raceName = entry->name[locale])
+                names.emplace_back(raceName);
+    std::string const races = CoaPermanentRules::RaceNamesText(names);
+    if (races.empty())
+        return Acore::StringFormat("{} can't join {}: the guild takes only some races.", name, guild->GetName());
+    return Acore::StringFormat("{} can't join {}: the guild takes only {} characters.", name, guild->GetName(), races);
+}
+
 class CoaWorldGuildRaceScript : public GuildScript
 {
 public:
-    CoaWorldGuildRaceScript() : GuildScript("CoaWorldGuildRaceScript", { GUILDHOOK_CAN_GUILD_INVITE_MEMBER }) {}
+    CoaWorldGuildRaceScript()
+        : GuildScript("CoaWorldGuildRaceScript",
+                      { GUILDHOOK_CAN_GUILD_INVITE_MEMBER, GUILDHOOK_CAN_GUILD_COMMAND_ADD_MEMBER })
+    {
+    }
 
+    // A null inviter (a script or the console) is refused without a message.
     bool CanGuildInviteMember(Guild const* guild, Player* inviter, Player* invitee) override
     {
         if (!guild || !invitee || CoaPermanent::RaceAllowed(guild->GetId(), invitee->getRace()))
             return true;
-        if (!inviter || !inviter->GetSession())
-            return false;
+        if (inviter && inviter->GetSession())
+            ChatHandler(inviter->GetSession())
+                .SendSysMessage(RaceRefusal(guild, invitee->GetName(), inviter->GetSession()->GetSessionDbcLocale()));
+        return false;
+    }
 
-        std::vector<std::string> names;
-        for (uint8 race : CoaPermanent::ThemeOf(guild->GetId()).races)
-            if (ChrRacesEntry const* entry = sChrRacesStore.LookupEntry(race))
-                if (char const* name = entry->name[inviter->GetSession()->GetSessionDbcLocale()])
-                    names.emplace_back(name);
-        std::string const races = CoaPermanentRules::RaceNamesText(names);
-        if (races.empty())
-            ChatHandler(inviter->GetSession()).PSendSysMessage("{} can't join {}: the guild takes only some races.",
-                                                               invitee->GetName(), guild->GetName());
-        else
-            ChatHandler(inviter->GetSession()).PSendSysMessage("{} can't join {}: the guild takes only {} characters.",
-                                                               invitee->GetName(), guild->GetName(), races);
+    // .guild invite, from a GM in game or the console, for an online or offline character. The command prints
+    // the refusal.
+    bool CanGuildCommandAddMember(Guild const* guild, ObjectGuid /*guid*/, std::string const& name, uint8 race,
+                                  std::string& refusal) override
+    {
+        if (!guild || CoaPermanent::RaceAllowed(guild->GetId(), race))
+            return true;
+        refusal = RaceRefusal(guild, name, sWorld->GetDefaultDbcLocale());
         return false;
     }
 };
