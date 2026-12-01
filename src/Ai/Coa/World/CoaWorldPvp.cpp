@@ -21,7 +21,9 @@
  * PvP guilds (CoA home, emeria/coa-home-server#185): the members of a guild with the theme "pvp" are borrowed
  * first for a skirmish and for the defence of a capital. A PvP guild named in WorldPvp.Packs.Guilds with a pack
  * size also sends its free members out in packs of that size: they gather at a contested zone of their level (or
- * around one of them when no zone fits), flagged for PvP, and a member that strays is sent back to the pack.
+ * around one of them when no zone fits), flagged for PvP. A pack is one party (a raid above five) led by one of its
+ * members, whom the others follow (#198): the leader queues the party for a battleground, and the party is kept
+ * until the pack breaks up, which it never does in a battleground or its queue.
  *
  * Written for CoA from the behaviour wanted in the 3.0 plan (skirmish hot spots, reactive defence of
  * the capitals); no code taken from any other project. Coordinates: CoA game_tele. World thread only.
@@ -35,6 +37,8 @@
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Config.h"
+#include "Group.h"
+#include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "Log.h"
@@ -50,7 +54,10 @@
 #include "WorldSession.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
+#include <unordered_set>
 #include <vector>
 
 using namespace Acore::ChatCommands;
@@ -123,7 +130,6 @@ namespace
         std::vector<std::pair<std::string, CoaPvpPack::Range>> packs;  // by guild name; empty: no guild forms packs
         uint32 packsPerGuild = 2;
         uint32 packMinutes = 30;
-        uint32 packRegroupYards = 80;
     };
 
     Settings settings;
@@ -144,6 +150,18 @@ namespace
     bool PvpGuildFighter(Player* bot) { return CoaWorld::HasPvpRuleset(bot) && InPvpGuild(bot); }
 
     bool PackMember(Player* bot) { return g_packGuild && bot->GetGuildId() == g_packGuild; }
+
+    // #198: the bots in a pack now, for CoaWorldInPvpPack. Written by the world thread, read from the map threads.
+    std::mutex g_packBotsLock;
+    std::unordered_set<ObjectGuid> g_packBots;
+    std::atomic<bool> g_anyPackBot{ false };
+
+    // The party a pack's member is in. In a battleground the core puts it in the battleground's raid and keeps its
+    // own party aside: that one.
+    Group* PartyOf(Player* bot)
+    {
+        return bot->GetOriginalGroup() ? bot->GetOriginalGroup() : bot->GetGroup();
+    }
 
     // The pack sizes of a guild, from the setting. max 0: it forms no packs.
     CoaPvpPack::Range PackRangeOf(uint32 guildId)
@@ -332,8 +350,9 @@ namespace
                 ReleaseBots(d.Owner(), true);
             _defences.clear();
             for (Pack const& pack : _packs)
-                ReleaseBots(pack.owner, true);
+                BreakUp(pack);
             _packs.clear();
+            PublishPackBots();
         }
 
         std::string Status() const
@@ -542,7 +561,7 @@ namespace
         // ---- #185: packs ----
 
         // Once a minute: a pack whose time is up or that fell under its guild's smallest size breaks up, the
-        // others call their stragglers back, and a guild short of packs gathers a new one.
+        // others keep their party, and a guild short of packs gathers a new one.
         void UpdatePacks()
         {
             time_t const now = time(nullptr);
@@ -550,29 +569,65 @@ namespace
             for (auto itr = _packs.begin(); itr != _packs.end();)
             {
                 CoaPvpPack::Range const range = PackRangeOf(itr->guildId);
-                std::vector<Player*> const members = Borrowed(itr->owner);
-                if (!on || now >= itr->until || !CoaPvpPack::HoldsTogether(members.size(), range))
+                // Counted while on the way into a battleground or out of it too (not in the world for a moment).
+                std::vector<Player*> const members = Connected(itr->owner);
+                bool const inBattle = InBattle(members);
+                if (!on || CoaPvpPack::TimeUp(now, itr->until, inBattle) ||
+                    !CoaPvpPack::HoldsTogether(members.size(), range))
                 {
-                    ReleaseBots(itr->owner, true);
+                    BreakUp(*itr);
                     itr = _packs.erase(itr);
                     continue;
                 }
-                Regroup(*itr, members);
+                if (!inBattle)
+                    KeepParty(Borrowed(itr->owner));
                 ++itr;
             }
-            if (!on || settings.packs.empty())
-                return;
 
-            for (uint32 guildId : CoaPermanent::GuildsOf(CoaPermanentRules::Theme::Pvp))
+            if (on && !settings.packs.empty())
+                for (uint32 guildId : CoaPermanent::GuildsOf(CoaPermanentRules::Theme::Pvp))
+                {
+                    CoaPvpPack::Range const range = PackRangeOf(guildId);
+                    if (!range.max)
+                        continue;
+                    uint32 const running = uint32(std::count_if(_packs.begin(), _packs.end(),
+                        [guildId](Pack const& pack) { return pack.guildId == guildId; }));
+                    if (running < settings.packsPerGuild)
+                        StartPack(guildId, range, now);
+                }
+            PublishPackBots();
+        }
+
+        // The bots of owner that are online, in the world or between two maps.
+        static std::vector<Player*> Connected(uint32 owner)
+        {
+            std::vector<Player*> out;
+            for (ObjectGuid const& guid : BorrowedBots(owner))
+                if (Player* bot = ObjectAccessor::FindConnectedPlayer(guid))
+                    out.push_back(bot);
+            return out;
+        }
+
+        // A member is in a battleground or queued for one, or on its way between two maps: the party is left as it
+        // is, and the pack does not break up for its time.
+        static bool InBattle(std::vector<Player*> const& members)
+        {
+            return std::any_of(members.begin(), members.end(), [](Player* bot)
             {
-                CoaPvpPack::Range const range = PackRangeOf(guildId);
-                if (!range.max)
-                    continue;
-                uint32 const running = uint32(std::count_if(_packs.begin(), _packs.end(),
-                    [guildId](Pack const& pack) { return pack.guildId == guildId; }));
-                if (running < settings.packsPerGuild)
-                    StartPack(guildId, range, now);
-            }
+                return bot->InBattleground() || bot->InBattlegroundQueue() || bot->IsBeingTeleported() ||
+                       !bot->IsInWorld();
+            });
+        }
+
+        void PublishPackBots() const
+        {
+            std::unordered_set<ObjectGuid> bots;
+            for (Pack const& pack : _packs)
+                for (ObjectGuid const& guid : BorrowedBots(pack.owner))
+                    bots.insert(guid);
+            std::lock_guard<std::mutex> lock(g_packBotsLock);
+            g_packBots.swap(bots);
+            g_anyPackBot.store(!g_packBots.empty(), std::memory_order_release);
         }
 
         // A borrow owner no pack uses, or 0.
@@ -624,8 +679,9 @@ namespace
                 }
             }
             request.team = seed->GetTeamId();
-            request.minLevel = uint32(std::max<int32>(1, int32(seed->GetLevel()) - int32(settings.botsLevelRange)));
-            request.maxLevel = seed->GetLevel() + settings.botsLevelRange;
+            CoaPvpPack::Levels const levels = CoaPvpPack::PackLevels(seed->GetLevel(), settings.botsLevelRange);
+            request.minLevel = levels.min;
+            request.maxLevel = levels.max;
             request.count = CoaPvpPack::PackSize(range, urand(0, 1000));
             request.nearRadius = 400.0f;
             request.teleport = true;
@@ -642,6 +698,7 @@ namespace
 
             for (Player* bot : Borrowed(owner))
                 bot->UpdatePvP(true, true);
+            KeepParty(Borrowed(owner));
 
             Pack pack;
             pack.guildId = guildId;
@@ -653,44 +710,112 @@ namespace
             LOG_INFO("playerbots.coa", "CoA World: a pack of guild {} is out ({} bots, map {})", guildId, got, request.mapId);
         }
 
-        // Sticking together: a member out of the fight and too far from the pack goes back to it before anything
-        // else. The pack is where its member nearest the goal stands.
-        void Regroup(Pack const& pack, std::vector<Player*> const& members)
+        // #198: the pack is one party (a raid above five) led by one of its members. The others follow that leader as
+        // the members of a party a bot leads do (master, follow, no queue of their own); the leader queues the party
+        // for a battleground (BGJoinAction, joinAsGroup). A member out of the party joins it again, and when the
+        // leader is gone a member takes the lead. Not while a member is in a battleground (UpdatePacks).
+        static void KeepParty(std::vector<Player*> const& members)
         {
-            Player* anchor = nullptr;
-            float best = 0.0f;
+            if (members.empty())
+                return;
+            auto const inPack = [&members](ObjectGuid guid)
+            {
+                return std::any_of(members.begin(), members.end(), [guid](Player* bot) { return bot->GetGUID() == guid; });
+            };
+
+            // The pack's party: the one a member leads, or one whose leader logged out.
+            Group* group = nullptr;
             for (Player* bot : members)
             {
-                if (!bot->IsAlive() || bot->GetMapId() != pack.mapId)
+                Group* const party = bot->GetGroup();
+                if (!party)
                     continue;
-                float const dist = bot->GetExactDist(&pack.goal);
-                if (!anchor || dist < best)
+                if (inPack(party->GetLeaderGUID()))
                 {
-                    anchor = bot;
-                    best = dist;
+                    group = party;
+                    break;
+                }
+                if (!group && !ObjectAccessor::FindConnectedPlayer(party->GetLeaderGUID()))
+                    group = party;
+            }
+
+            Player* leader = nullptr;
+            if (group)
+            {
+                leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+                if (!leader || !inPack(leader->GetGUID()))
+                {
+                    leader = *std::find_if(members.begin(), members.end(), [group](Player* bot) { return bot->GetGroup() == group; });
+                    group->ChangeLeader(leader->GetGUID());
+                    group->SendUpdate();
                 }
             }
-            if (!anchor)
-                return;
+            else
+            {
+                auto const alone = std::find_if(members.begin(), members.end(), [](Player* bot) { return !bot->GetGroup(); });
+                if (alone == members.end())
+                    return;
+                leader = *alone;
+                group = new Group;
+                if (!group->Create(leader))
+                {
+                    delete group;
+                    return;
+                }
+                sGroupMgr->AddGroup(group);
+            }
 
-            Position const at = anchor->GetPosition();
-            WorldPosition const where(pack.mapId, at.GetPositionX(), at.GetPositionY(), at.GetPositionZ());
             for (Player* bot : members)
             {
-                if (bot == anchor || !bot->IsAlive() || bot->IsInCombat())
+                if (bot == leader)
+                    continue;
+                if (!bot->GetGroup())
+                {
+                    if (CoaPvpPack::NeedsRaid(group->GetMembersCount() + 1) && !group->isRaidGroup())
+                        group->ConvertToRaid();
+                    if (!group->AddMember(bot))
+                        continue;
+                }
+                // In a party of someone else's (a real player's): left there.
+                if (bot->GetGroup() != group)
                     continue;
                 PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
-                if (!botAI)
-                    continue;
-                if (bot->GetMapId() != pack.mapId)
+                if (botAI && botAI->GetMaster() != leader)
                 {
-                    // On another map: brought back, when no real player sees it (BringBot checks).
-                    BringBot(pack.owner, bot->GetGUID(), pack.mapId, at, pack.goal);
-                    continue;
+                    botAI->SetMaster(leader);
+                    botAI->ResetStrategies();
+                    botAI->ChangeStrategy("+follow,-lfg,-bg", BOT_STATE_NON_COMBAT);
                 }
-                if (CoaPvpPack::Straggler(bot->GetExactDist(&at), float(settings.packRegroupYards)))
-                    botAI->rpgInfo.ChangeToGoGrind(where);
             }
+            if (PlayerbotAI* leaderAI = GET_PLAYERBOT_AI(leader); leaderAI && leaderAI->GetMaster())
+            {
+                leaderAI->SetMaster(nullptr);
+                leaderAI->ResetStrategies();
+            }
+        }
+
+        // The party ends with the pack: its members are on their own again, with their usual strategies, and those
+        // brought from afar go home.
+        static void BreakUp(Pack const& pack)
+        {
+            std::vector<Player*> const members = Connected(pack.owner);
+            for (Player* bot : members)
+            {
+                Group* const party = PartyOf(bot);
+                if (party && std::any_of(members.begin(), members.end(),
+                        [party](Player* member) { return member->GetGUID() == party->GetLeaderGUID(); }))
+                {
+                    party->Disband();
+                    break;
+                }
+            }
+            for (Player* bot : members)
+                if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot); botAI && bot->IsInWorld())
+                {
+                    botAI->SetMaster(nullptr);
+                    botAI->ResetStrategies();
+                }
+            ReleaseBots(pack.owner, true);
         }
 
         std::vector<Pack> _packs;
@@ -724,8 +849,15 @@ namespace
         settings.packs = CoaPvpPack::ParsePacks(sConfigMgr->GetOption<std::string>(key("Packs.Guilds"), "", false));
         settings.packsPerGuild = std::min<uint32>(10, sConfigMgr->GetOption<uint32>(key("Packs.PerGuild"), 2, false));
         settings.packMinutes = sConfigMgr->GetOption<uint32>(key("Packs.Minutes"), 30, false);
-        settings.packRegroupYards = sConfigMgr->GetOption<uint32>(key("Packs.RegroupYards"), 80, false);
     }
+}
+
+bool CoaWorldInPvpPack(ObjectGuid guid)
+{
+    if (!g_anyPackBot.load(std::memory_order_acquire))
+        return false;
+    std::lock_guard<std::mutex> lock(g_packBotsLock);
+    return g_packBots.count(guid) != 0;
 }
 
 class CoaWorldPvpWorldScript : public WorldScript

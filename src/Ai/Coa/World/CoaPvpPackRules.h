@@ -11,8 +11,9 @@
 // so that tests/coa_pvp_pack_rules.cpp can run them.
 //
 // A PvP guild's members are picked first for skirmishes, capital defence and battlegrounds. A PvP guild with a
-// pack size (the Murloc tribes: 3 to 10) also sends its members out in packs of that size, which stay together.
-// The pack sizes are a setting, by guild name: AiPlayerbot.CoaWorld.WorldPvp.Packs.Guilds.
+// pack size (the Murloc tribes: 3 to 10) also sends its members out in packs of that size. A pack is one party led by
+// one of its members (#198), and queues for a battleground as one. The pack sizes are a setting, by guild name:
+// AiPlayerbot.CoaWorld.WorldPvp.Packs.Guilds.
 
 #include <algorithm>
 #include <cctype>
@@ -113,10 +114,45 @@ inline bool HoldsTogether(std::size_t members, Range const& range)
     return range.max && members >= range.min;
 }
 
-// Whether a member that far from its pack goes back to it before anything else.
-inline bool Straggler(float yardsFromPack, float regroupYards)
+// The levels a new pack takes, around the member it gathers around: within levelRange of that member and inside
+// its ten levels (10 to 19, 20 to 29...), the brackets of Warsong Gulch, Arathi Basin and the Eye of the Storm. The
+// pack queues as one party, and the core takes a party only when every member is in the bracket.
+struct Levels
 {
-    return regroupYards > 0.0f && yardsFromPack > regroupYards;
+    std::uint32_t min = 1;
+    std::uint32_t max = 1;
+};
+
+inline Levels PackLevels(std::uint32_t level, std::uint32_t levelRange)
+{
+    std::uint32_t const bandLow = level / 10 * 10;
+    Levels out;
+    out.min = std::max({ std::uint32_t(1), bandLow, level > levelRange ? level - levelRange : std::uint32_t(1) });
+    out.max = std::min(bandLow + 9, level + levelRange);
+    return out;
+}
+
+// A pack is one party, led by one of its members. A party holds five; a bigger pack is a raid, made one before
+// the sixth member joins.
+constexpr std::uint32_t PartySize = 5;
+
+inline bool NeedsRaid(std::size_t members)
+{
+    return members > PartySize;
+}
+
+// Whether a pack's time is up. Never while a member is in a battleground or queued for one: the party comes out of
+// the battleground whole and is still a pack after it.
+inline bool TimeUp(std::int64_t now, std::int64_t until, bool inBattle)
+{
+    return now >= until && !inBattle;
+}
+
+// Battlegrounds: whether a side with `taken` of its `places` filled has room for a party of partySize (1 for a bot
+// on its own), queued as one.
+inline bool RoomFor(std::uint32_t taken, std::uint32_t places, std::uint32_t partySize)
+{
+    return taken + std::max<std::uint32_t>(1, partySize) <= places;
 }
 
 // Battlegrounds: a bot that is in no PvP guild takes a place only once it has stood open for the head start, so

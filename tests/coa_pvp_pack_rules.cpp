@@ -1,5 +1,5 @@
-// Rules of the PvP guild theme and its packs (emeria/coa-home-server#185): the pack sizes setting, when a pack
-// holds together, who is a straggler, and the battleground head start.
+// Rules of the PvP guild theme and its packs (emeria/coa-home-server#185, #198): the pack sizes setting, when a pack
+// holds together, its levels and its party, when its time is up, room in a battleground, and the head start.
 #include "CoaPvpPackRules.h"
 
 #include <cassert>
@@ -40,10 +40,28 @@ int main()
     assert(!HoldsTogether(2, tribe) && !HoldsTogether(0, tribe));
     assert(!HoldsTogether(5, none));
 
-    // A member far from its pack goes back to it.
-    assert(Straggler(81.0f, 80.0f));
-    assert(!Straggler(80.0f, 80.0f) && !Straggler(5.0f, 80.0f));
-    assert(!Straggler(500.0f, 0.0f));   // regrouping off
+    // #198: a pack's levels stay within the range and inside one battleground bracket of ten levels.
+    assert(PackLevels(24, 5).min == 20 && PackLevels(24, 5).max == 29);
+    assert(PackLevels(27, 2).min == 25 && PackLevels(27, 2).max == 29);
+    assert(PackLevels(20, 5).min == 20 && PackLevels(20, 5).max == 25);
+    assert(PackLevels(19, 5).min == 14 && PackLevels(19, 5).max == 19);
+    assert(PackLevels(3, 5).min == 1 && PackLevels(3, 5).max == 8);
+    assert(PackLevels(80, 5).min == 80 && PackLevels(80, 5).max == 85);
+    assert(PackLevels(35, 0).min == 35 && PackLevels(35, 0).max == 35);
+
+    // A party of five; the sixth member needs a raid.
+    assert(!NeedsRaid(1) && !NeedsRaid(5));
+    assert(NeedsRaid(6) && NeedsRaid(10));
+
+    // A pack's time runs out, but not while it is in a battleground or its queue.
+    assert(!TimeUp(99, 100, false) && TimeUp(100, 100, false) && TimeUp(500, 100, false));
+    assert(!TimeUp(500, 100, true));
+
+    // A party takes a battleground place only when the whole party fits.
+    assert(RoomFor(0, 10, 1) && RoomFor(9, 10, 1) && !RoomFor(10, 10, 1));
+    assert(RoomFor(9, 10, 0));                 // no party: one place
+    assert(RoomFor(5, 10, 5) && !RoomFor(6, 10, 5));
+    assert(RoomFor(0, 10, 10) && !RoomFor(1, 10, 10));
 
     // Battlegrounds: the others wait the head start out.
     assert(!HeadStartOver(0, 20000) && !HeadStartOver(19999, 20000));

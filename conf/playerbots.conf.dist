@@ -3058,7 +3058,6 @@ AiPlayerbot.CoaWorld.WorldPvp.BotsLevelRange = 5
 #    AiPlayerbot.CoaWorld.WorldPvp.Packs.Guilds
 #    AiPlayerbot.CoaWorld.WorldPvp.Packs.PerGuild
 #    AiPlayerbot.CoaWorld.WorldPvp.Packs.Minutes
-#    AiPlayerbot.CoaWorld.WorldPvp.Packs.RegroupYards
 #    AiPlayerbot.CoaWorld.WorldPvp.BgHeadStartSeconds
 #        Description: PvP guilds (a themed guild with the theme "pvp"; nothing while WorldPvp.Enable is 0).
 #                     Their members are borrowed first for a skirmish and for the defence of a capital, and
@@ -3068,14 +3067,16 @@ AiPlayerbot.CoaWorld.WorldPvp.BotsLevelRange = 5
 #                     Packs.Guilds is "<guild name>:<smallest>-<largest>" with ; between guilds, for example
 #                     "Mrglglgl Marines:3-10;Rwlrwl Warband:3-10". Empty: no guild forms packs. A pack gathers
 #                     at a contested zone of its level (around one of its members when no zone fits), flagged
-#                     for PvP, for Packs.Minutes; a member more than Packs.RegroupYards from the pack and out
-#                     of the fight goes back to it. Packs.PerGuild packs at a time for a guild.
-#        Default:     1, "", 2, 30, 80, 20
+#                     for PvP, for Packs.Minutes, and longer while it is in a battleground or its queue. Its
+#                     members are within BotsLevelRange of the first and in the same ten levels (one
+#                     battleground bracket). A pack is one party (a raid above five) led by one of its members:
+#                     the others follow the leader, and the leader queues the party for a battleground, where
+#                     it enters on one side. Packs.PerGuild packs at a time for a guild.
+#        Default:     1, "", 2, 30, 20
 AiPlayerbot.CoaWorld.WorldPvp.Packs.Enable = 1
 AiPlayerbot.CoaWorld.WorldPvp.Packs.Guilds = ""
 AiPlayerbot.CoaWorld.WorldPvp.Packs.PerGuild = 2
 AiPlayerbot.CoaWorld.WorldPvp.Packs.Minutes = 30
-AiPlayerbot.CoaWorld.WorldPvp.Packs.RegroupYards = 80
 AiPlayerbot.CoaWorld.WorldPvp.BgHeadStartSeconds = 20
 
 #    AiPlayerbot.CoaWorld.Recovery.Enable

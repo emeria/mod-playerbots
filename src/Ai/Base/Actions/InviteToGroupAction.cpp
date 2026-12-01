@@ -17,6 +17,7 @@
 #include "BroadcastHelper.h"
 #include "CoaLive.h"
 #include "CoaSpecialization.h"
+#include "CoaWorldBots.h"
 #include "Event.h"
 #include "GuildMgr.h"
 #include "PlayerbotOperations.h"
@@ -153,6 +154,10 @@ bool InviteNearbyToGroupAction::isUseful()
     GrouperType grouperType = botAI->GetGrouperType();
 
     if (grouperType == GrouperType::SOLO || grouperType == GrouperType::MEMBER)
+        return false;
+
+    // A PvP guild's pack leader: its party is the pack, no one else (CoaWorldPvp, #198).
+    if (CoaWorldInPvpPack(bot->GetGUID()))
         return false;
 
     Group* group = bot->GetGroup();

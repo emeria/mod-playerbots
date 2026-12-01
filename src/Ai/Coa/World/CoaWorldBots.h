@@ -142,6 +142,11 @@ namespace CoaWorld
 // For RandomPlayerbotMgr::ProcessBot: a bot held offline by a CoA World event (see HoldBot).
 bool CoaWorldIsBotHeld(uint32 lowGuid);
 
+// For the code that breaks up or joins a party of random bots led by a bot (RandomPlayerbotMgr::ProcessBot,
+// LeaveFarAwayAction, InviteNearbyToGroupAction, LfgJoinAction; map threads too): the bot is in a PvP guild's pack,
+// whose party CoaWorldPvp keeps (emeria/coa-home-server#198). With no pack out: an atomic bool, false.
+bool CoaWorldInPvpPack(ObjectGuid guid);
+
 // For RandomPlayerbotMgr::RandomTeleport: a bot moving to a new home in sight of a real player casts its
 // hearthstone (the real 10 s spell, to the home just set) instead of not moving. True if it does.
 // With AiPlayerbot.CoaWorld.Travel.Enable or .Hearthstone off: a plain bool, false.
