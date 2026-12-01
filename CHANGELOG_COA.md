@@ -2,6 +2,15 @@
 
 ## Unreleased (home)
 
+- **Game events for later** (emeria/coa-home-server#260): `.coaworld event schedule <id|name> <yyyy-mm-dd> <hh:mm>
+  [length in minutes]` starts a game event at that time (server time), as `.event start` does, and with a length stops
+  it after that many minutes. The name is one of `darkmoon-elwynn`, `darkmoon-mulgore`, `darkmoon-terokkar`,
+  `stranglethorn-fishing` (events 14, 62, 15 and 90 in that order) and `kaluak-fishing` (63, 64), or part of an
+  event's description. `.coaworld event schedule list` gives one line per schedule and `cancel <n>` removes one. The
+  schedules are kept in `playerbots_coa_event_schedule`, so a restart keeps them; one whose start went by while the
+  server was down starts when it is back (up to a day late), and one still within its length starts again. A length
+  can end an event early, not keep it past its own end in `game_event`.
+
 - **Contested chest** (emeria/coa-home-server#258): `.coaworld chest start [spot]` puts a war chest at one of five
   spots (the four skirmish fronts and the Gurubashi Arena) and tells every player online where and when it opens.
   After a countdown (`ContestedChest.CountdownMinutes`, 5) anyone may open it with the 8 second "Opening" cast, which
