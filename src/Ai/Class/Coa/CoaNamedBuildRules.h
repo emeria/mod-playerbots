@@ -174,6 +174,25 @@ inline std::string ListLine(std::string const& key, std::string const& spec, std
 {
     return std::string(current ? "> " : "  ") + key + " | " + spec + " | " + name + " | " + author;
 }
+
+// emeria/coa-home-server#244: a build given to a bot while it was offline waits for its next login.
+enum class PendingAtLogin
+{
+    Apply,         // the bot takes the build, then the flag goes
+    WaitForLevel,  // under the level of the specializations: the flag goes, the choice stays, as the command does
+    Drop           // no build of that key, or one of another class: the choice and the flag both go
+};
+
+// What the login does with a pending build: `known` when the key is still in the table, `ownClass` when the build
+// is of the bot's class.
+inline PendingAtLogin PendingBuildAtLogin(bool known, bool ownClass, std::uint32_t level, std::uint32_t specializationLevel)
+{
+    if (!known || !ownClass)
+        return PendingAtLogin::Drop;
+    if (level < specializationLevel)
+        return PendingAtLogin::WaitForLevel;
+    return PendingAtLogin::Apply;
+}
 }  // namespace CoaNamedBuildRules
 
 #endif

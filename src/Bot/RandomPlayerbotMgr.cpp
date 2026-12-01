@@ -54,6 +54,7 @@
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotFactory.h"
+#include "CoaNamedBuilds.h"  // CoA home: a build given while offline is taken at login
 #include "CoaSpecialization.h"
 #include "AscensionSpecialization.h"
 #include "SpellMgr.h"
@@ -4395,6 +4396,9 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
     // missing ones. ApplyCoaTalents brings them to the build of its level, down and up.
     if (IsAscensionCustomClassId(bot->getClass()))
     {
+        // A named build given while the bot was offline (emeria/coa-home-server#244), before the repair below,
+        // which then finds the talents on the build.
+        ApplyPendingCoaNamedBuild(bot);
         if (uint32 const changed = ApplyCoaTalents(bot))
             LOG_INFO("playerbots", "coa repair: {} (level {}) had {} Character Advancement entries off its build",
                      bot->GetName(), bot->GetLevel(), changed);

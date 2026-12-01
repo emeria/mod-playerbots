@@ -1,5 +1,12 @@
 # CoA Bots — changelog
 
+## Unreleased (home)
+
+- **A named build reaches an offline bot**: `.playerbots coa build guid <guid> <key>` on a random bot that is offline
+  now answers "kept for next login" in place of "No bot online", and the bot takes the build (specialization and
+  talents) when it next logs in. Under level 10 it keeps the choice for then, as the command does online. A key that
+  is gone, or of another class, is dropped at login with one line in the log.
+
 ## v2.9.4 (6 November 2026)
 
 - **Player main tank and bot off-tanks** (SquidBots Lite Main Tank bar, or whispered): `tank main on|off|status` makes
