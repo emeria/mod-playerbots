@@ -3571,6 +3571,7 @@ bool PlayerbotAI::SayToGuild(std::string const& msg)
             // A member of a Murloc tribe mixes a murloc sound into some of its lines (#186).
             std::string const line = CoaGuildTalk::Styled(bot, msg);
             guild->BroadcastToGuild(bot->GetSession(), false, line.c_str(), LANG_UNIVERSAL);
+            sScriptMgr->OnPlayerbotChat(bot, CHAT_MSG_GUILD, line);
             LogChat("says in guild", line);
             return true;
         }
@@ -3713,6 +3714,7 @@ bool PlayerbotAI::SayToParty(std::string const& msg)
         ServerFacade::instance().SendPacket(receiver, &data);
     }
 
+    sScriptMgr->OnPlayerbotChat(bot, CHAT_MSG_PARTY, msg);
     LogChat("says in party", msg);
     return true;
 }
@@ -3731,6 +3733,7 @@ bool PlayerbotAI::SayToRaid(std::string const& msg)
         ServerFacade::instance().SendPacket(receiver, &data);
     }
 
+    sScriptMgr->OnPlayerbotChat(bot, CHAT_MSG_RAID, msg);
     LogChat("says in raid", msg);
     return true;
 }
