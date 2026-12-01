@@ -16,6 +16,7 @@
 #include "CoaWildcard.h"
 #include "CoaRaidRoles.h"
 #include "CoaReborn.h"
+#include "CoaSpecBalanceRules.h"
 #include "CoaTankDifficultyRules.h"
 #include "CoaWorldLfgRoleFillRules.h"
 #include "Channel.h"
@@ -343,6 +344,58 @@ static uint32 Hash(uint32 value, uint32 salt)
     return uint32((x ^ (x >> 31)) & 0xFFFFFFFFu);
 }
 
+namespace
+{
+// AiPlayerbot.CoaSpecBalance: the online specialized random bots by level bracket and role. Counted on the world
+// thread (CoaRefreshSpecCensus), read where a bot picks its role, which can run on a map thread. A pick adds its bot
+// at once, so the bots specialized between two counts don't all take the same role.
+std::mutex specCensusLock;
+std::unordered_map<uint32, std::array<uint32, 3>> specCensus;
+uint32 specCensusTakenAt = 0;
+bool specCensusTaken = false;
+constexpr uint32 SpecCensusEveryMs = 60000;
+}
+
+void CoaRefreshSpecCensus()
+{
+    if (!sPlayerbotAIConfig.coaSpecBalanceEnable)
+        return;
+
+    uint32 const now = getMSTime();
+    if (specCensusTaken && getMSTimeDiff(specCensusTakenAt, now) < SpecCensusEveryMs)
+        return;
+    specCensusTaken = true;
+    specCensusTakenAt = now;
+
+    std::unordered_map<uint32, std::array<uint32, 3>> counts;
+    for (auto const& [guid, bot] : sRandomPlayerbotMgr.GetAllBotsRef())  // read only: counts roles
+    {
+        if (!bot || !bot->IsInWorld() || !IsAscensionCustomClassId(bot->getClass()) ||
+            bot->GetLevel() < SpecializationLevel)
+            continue;
+        auto& bracket = counts[CoaSpecBalance::BracketOf(bot->GetLevel(), sPlayerbotAIConfig.coaSpecBalanceBracket)];
+        ++bracket[uint8(GetCoaRole(bot))];
+    }
+
+    std::lock_guard<std::mutex> guard(specCensusLock);
+    specCensus.swap(counts);
+}
+
+// The role a new bot takes with AiPlayerbot.CoaSpecBalance on: the one its bracket is most short of.
+static uint8 BalancedRole(Player* bot, std::array<std::vector<uint32>, 3> const& byRole, uint8 guidRole)
+{
+    std::array<bool, 3> const canPlay = { !byRole[0].empty(), !byRole[1].empty(), !byRole[2].empty() };
+    uint32 const bracket = CoaSpecBalance::BracketOf(bot->GetLevel(), sPlayerbotAIConfig.coaSpecBalanceBracket);
+
+    std::lock_guard<std::mutex> guard(specCensusLock);
+    std::array<uint32, 3>& counts = specCensus[bracket];
+    uint8 const role = CoaSpecBalance::PickRole(counts, canPlay, sPlayerbotAIConfig.coaSpecBalanceTankPct,
+                                                sPlayerbotAIConfig.coaSpecBalanceHealPct,
+                                                sPlayerbotAIConfig.coaSpecBalanceMinBots, guidRole);
+    ++counts[role];
+    return role;
+}
+
 bool EnsureCoaSpecialization(Player* bot)
 {
     if (!bot || !IsAscensionCustomClassId(bot->getClass()) || bot->GetLevel() < SpecializationLevel)
@@ -405,6 +458,21 @@ bool EnsureCoaSpecialization(Player* bot)
             break;
         }
         roll -= shares[role];
+    }
+
+    // AiPlayerbot.CoaSpecBalance: a role once given is saved (role + 1) and kept at every later login, also with
+    // the setting turned off. A bot that already plays its guid's role is not new: it keeps that role. Any other
+    // bot is new to its specialization and takes the role its bracket is short of.
+    uint32 const savedRole = sRandomPlayerbotMgr.GetValue(bot, "coa_spec_role");
+    if (savedRole >= 1 && savedRole <= 3 && !byRole[savedRole - 1].empty())
+        chosenRole = uint8(savedRole - 1);
+    else if (sPlayerbotAIConfig.coaSpecBalanceEnable)
+    {
+        uint32 const current = GetAscensionActiveSpecialization(bot);
+        bool const settled = current && !IsExcludedSpecialization(current) && uint8(RoleOf(current)) == chosenRole;
+        if (!settled)
+            chosenRole = BalancedRole(bot, byRole, chosenRole);
+        sRandomPlayerbotMgr.SetPermanentValue(bot->GetGUID().GetCounter(), "coa_spec_role", chosenRole + 1);
     }
 
     std::vector<uint32> const& candidates = byRole[chosenRole];

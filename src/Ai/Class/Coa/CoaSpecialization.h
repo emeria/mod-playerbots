@@ -122,6 +122,10 @@ uint8 GetCoaPrimaryStats(Player const* player);
 // player picks one in the client. Returns true when a specialization was just chosen.
 bool EnsureCoaSpecialization(Player* bot);
 
+// AiPlayerbot.CoaSpecBalance: counts the online specialized random bots by level bracket and role, once a minute.
+// World thread only (it walks the random bot list).
+void CoaRefreshSpecCensus();
+
 // Spends a random bot's Character Advancement points the way a player of its specialization
 // would: one ability essence at every even level from 10 (class tree), one talent essence at every
 // odd level from 11 (specialization tree), in the order of the ascensionsidekick.com level build.

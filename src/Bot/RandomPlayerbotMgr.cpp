@@ -418,6 +418,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
 
     GetBots();
     CoaTrimBotsForPlayers(maxAllowedBotCount);
+    CoaRefreshSpecCensus();
     // Copied deliberately: ProcessBot() erases from currentBots while this is
     // being iterated below, so the loops must run over a snapshot. A vector in
     // the same order: one allocation per tick instead of one per bot (2000 at the bench target).
