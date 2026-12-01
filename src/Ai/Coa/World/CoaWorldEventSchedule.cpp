@@ -166,7 +166,7 @@ namespace
             label = Describe(uint16(id));
             return true;
         }
-        if (Group const* group = FindGroup(target))
+        if (CoaEventSchedule::Group const* group = FindGroup(target))
         {
             events = group->events;
             label = group->name;
@@ -365,7 +365,7 @@ private:
         handler->SendSysMessage("Usage: .coaworld event schedule <id|name> <yyyy-mm-dd> <hh:mm> [length in minutes], "
                                 ".coaworld event schedule list, .coaworld event schedule cancel <n>");
         std::string names;
-        for (Group const& group : Groups())
+        for (CoaEventSchedule::Group const& group : Groups())
             names += (names.empty() ? "" : ", ") + std::string(group.key);
         handler->PSendSysMessage("Named events: {}.", names);
         return Fail(handler);
