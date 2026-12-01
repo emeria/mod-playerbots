@@ -4200,6 +4200,28 @@ AiPlayerbot.CoaLive.GroupEmotes.PerGroup = 3
 
 AiPlayerbot.CoaTankNormalDungeonOnly = 99
 
+#    AiPlayerbot.CoaSpecBalance.Enable
+#    AiPlayerbot.CoaSpecBalance.TankTargetPct
+#    AiPlayerbot.CoaSpecBalance.HealerTargetPct
+#    AiPlayerbot.CoaSpecBalance.BracketLevels
+#    AiPlayerbot.CoaSpecBalance.MinBots
+#        Description: How a random bot of a Conquest of Azeroth class picks its role at level 10.
+#                     0: by its guid, with fixed shares (damage 50, tank 20, heal 30), as before.
+#                     1: the role the online bots of its level bracket are most short of, against the targets
+#                     TankTargetPct and HealerTargetPct (damage takes the rest), among the roles its class can
+#                     play. With fewer than MinBots specialized bots online in the bracket, or no role short, it
+#                     takes its guid's role. The role is saved for the bot, so it never changes at a later
+#                     login, and turning the setting off again changes no bot. A bot that already plays its
+#                     guid's role keeps it. BracketLevels: the width of a bracket in levels (10: 10-19, 20-29 ...;
+#                     0: one bracket for every level). The online counts are taken once a minute.
+#        Default:     0 (Enable), 20 (TankTargetPct), 20 (HealerTargetPct), 10 (BracketLevels), 10 (MinBots)
+
+AiPlayerbot.CoaSpecBalance.Enable = 0
+AiPlayerbot.CoaSpecBalance.TankTargetPct = 20
+AiPlayerbot.CoaSpecBalance.HealerTargetPct = 20
+AiPlayerbot.CoaSpecBalance.BracketLevels = 10
+AiPlayerbot.CoaSpecBalance.MinBots = 10
+
 #    AiPlayerbot.CoaLive.ItemQuestAnswers.Enable
 #        Description: A real player links an item or a quest and asks about it ("where do I find these", "best place
 #                     to farm this", "whats that for", "any prereqs for this?"), in party chat, in /say, in a public

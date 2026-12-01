@@ -102,6 +102,11 @@ void PlayerbotAIConfig::LoadCoaLiveConfig()
             if (uint32 const specializationId = uint32(std::strtoul(id.c_str(), nullptr, 10)))
                 coaTankNormalDungeonOnly.insert(specializationId);
     }
+    coaSpecBalanceEnable = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaSpecBalance.Enable", false);
+    coaSpecBalanceTankPct = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaSpecBalance.TankTargetPct", 20);
+    coaSpecBalanceHealPct = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaSpecBalance.HealerTargetPct", 20);
+    coaSpecBalanceBracket = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaSpecBalance.BracketLevels", 10);
+    coaSpecBalanceMinBots = sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaSpecBalance.MinBots", 10);
     coaLiveItemQuestAnswers = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.ItemQuestAnswers.Enable", true);
     coaLiveChannelQuestions = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.ChannelQuestions.Enable", true);
     coaLivePlayerReplies = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaLive.PlayerReplies.Enable", true);
