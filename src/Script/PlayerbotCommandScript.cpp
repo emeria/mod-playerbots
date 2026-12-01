@@ -401,7 +401,7 @@ public:
     }
 
     // .playerbots theme set "<guild>" <raid|leveling|merchant|pvp> [open 0|1] [min level] [max level]
-    //                 | clear "<guild>" | list
+    //                 | races | size | classes | open | create | fill | clear "<guild>" | list (CoaPermanent.h)
     static bool HandleThemeCommand(ChatHandler* handler, char const* args)
     {
         return CoaPermanent::HandleThemeCommand(handler, args);
