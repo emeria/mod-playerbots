@@ -1143,6 +1143,7 @@ void PlayerbotFactory::Randomize(bool incremental)
     // --- end CoA Economy ---
     bot->SetHealth(bot->GetMaxHealth());
     bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
+    DropInvalidWeaponSkills();
     bot->SaveToDB(false, false);
     LOG_DEBUG("playerbots", "Initialization Done.");
     if (pmo)
@@ -1191,6 +1192,7 @@ void PlayerbotFactory::Refresh()
     // --- end CoA Economy ---
     if (bot->GetMoney() < money)
         bot->SetMoney(money);
+    DropInvalidWeaponSkills();
     // bot->SaveToDB(false, false);
 }
 
@@ -2487,6 +2489,11 @@ bool PlayerbotFactory::CanEquipWeapon(ItemTemplate const* proto)
 {
     if (proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND && CoaSpecNeedsShootingWeapon(bot))
         return false;
+    // A weapon whose skill the race and class can't hold: the core deletes that skill at login and can't load
+    // the item. CoA classes 18 and 30 took thrown weapons this way (the class rules below don't cover them).
+    if (uint32 const skillId = RandomItemMgr::WeaponSkillFor(proto->SubClass))
+        if (!GetSkillRaceClassInfo(skillId, bot->getRace(), bot->getClass()))
+            return false;
 
     // The CoA classes have no case below and took any weapon. A Templar tank held two Jade Bracers (12866, a
     // miscellaneous "weapon" with 1-1 damage), and its strikes that need a real weapon failed (Condemn,
@@ -4115,6 +4122,10 @@ void PlayerbotFactory::InitSkills()
 
 void PlayerbotFactory::SetRandomSkill(uint16 id)
 {
+    // The core deletes a skill the race and class can't hold at the next login, with an error per bot.
+    if (!GetSkillRaceClassInfo(id, bot->getRace(), bot->getClass()))
+        return;
+
     uint32 maxValue = level * 5;
 
     // do not let skill go beyond limit even if maxlevel > blizzlike
@@ -4131,6 +4142,18 @@ void PlayerbotFactory::SetRandomSkill(uint16 id)
 
     // if (!bot->HasSkill(id) || value > curValue)
     bot->SetSkill(id, step, value, maxValue);
+}
+
+void PlayerbotFactory::DropInvalidWeaponSkills()
+{
+    // A class proficiency or a learned spell can bring a weapon skill the race and class can't hold
+    // (Thrown for CoA classes 18 and 30). Dropping it here keeps it out of the saved character.
+    for (uint32 subClass = 0; subClass < MAX_ITEM_SUBCLASS_WEAPON; ++subClass)
+    {
+        uint32 const skillId = RandomItemMgr::WeaponSkillFor(subClass);
+        if (skillId && bot->HasSkill(skillId) && !GetSkillRaceClassInfo(skillId, bot->getRace(), bot->getClass()))
+            bot->SetSkill(skillId, 0, 0, 0);
+    }
 }
 
 uint32 PlayerbotFactory::CountTeachableSpells(Player* bot)

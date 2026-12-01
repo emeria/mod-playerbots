@@ -1123,7 +1123,7 @@ bool RandomItemMgr::CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32
     return CanUseItemStats(clazz, sp, ap, tank);
 }
 
-bool RandomItemMgr::CanEquipWeapon(ItemTemplate const* proto, uint8 clazz) const
+bool RandomItemMgr::CanEquipWeapon(ItemTemplate const* proto, uint8 clazz, uint8 race) const
 {
     // skip null proto or invalid class
     if (!proto || clazz >= MAX_CLASSES)
@@ -1138,7 +1138,14 @@ bool RandomItemMgr::CanEquipWeapon(ItemTemplate const* proto, uint8 clazz) const
         return false;
 
     // skip weapons the class has no proficiency for
-    return (m_weaponProficiency[clazz] & (1u << proto->SubClass)) != 0;
+    if (!(m_weaponProficiency[clazz] & (1u << proto->SubClass)))
+        return false;
+
+    // skip weapons whose skill the race and class can't hold
+    if (race)
+        if (uint32 const skillId = WeaponSkillFor(proto->SubClass))
+            return GetSkillRaceClassInfo(skillId, race, clazz) != nullptr;
+    return true;
 }
 
 bool RandomItemMgr::ShouldEquipArmorForSpec(ItemTemplate const* proto, uint8 clazz, uint8 spec) const
@@ -1612,6 +1619,11 @@ static uint32 GetWeaponSkillId(uint32 subClass)
         case ITEM_SUBCLASS_WEAPON_WAND:     return SKILL_WANDS;
         default:                            return SKILL_NONE;
     }
+}
+
+uint32 RandomItemMgr::WeaponSkillFor(uint32 subClass)
+{
+    return GetWeaponSkillId(subClass);
 }
 
 void RandomItemMgr::InitWeaponProficiency()
