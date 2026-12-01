@@ -28,6 +28,8 @@ namespace
 {
 // The bot's choice in its value store: value 1 and the build's key as data, kept for good.
 constexpr char const* CHOICE_KEY = "coa_named_build";
+// Value 1 while the choice was made with the bot offline and waits for its next login (emeria/coa-home-server#244).
+constexpr char const* PENDING_KEY = "coa_named_build_pending";
 // A bot of a CoA class has no specialization, and no talents, below this level.
 constexpr uint32 SPECIALIZATION_LEVEL = 10;
 
@@ -85,6 +87,15 @@ std::string ChosenKey(Player* bot)
 {
     uint32 const guid = bot->GetGUID().GetCounter();
     return sRandomPlayerbotMgr.GetValue(guid, CHOICE_KEY) ? sRandomPlayerbotMgr.GetData(guid, CHOICE_KEY) : "";
+}
+
+// A key as typed: no spaces around it, lower case.
+std::string Normalized(std::string key)
+{
+    key.erase(0, key.find_first_not_of(' '));
+    key.erase(key.find_last_not_of(' ') + 1);
+    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return key;
 }
 
 std::string Described(CoaNamedBuild const& build)
@@ -172,15 +183,10 @@ std::vector<std::string> CoaNamedBuildCommand(Player* bot, std::string const& ar
         return lines;
     }
 
-    std::string key = args;
-    key.erase(0, key.find_first_not_of(' '));
-    key.erase(key.find_last_not_of(' ') + 1);
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-
+    std::string const key = Normalized(args);
     std::shared_ptr<Builds const> builds = AllBuilds();
     char const* className = CoaClassName(bot->getClass());
     uint32 const guid = bot->GetGUID().GetCounter();
-    PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
 
     if (key.empty())
     {
@@ -206,6 +212,7 @@ std::vector<std::string> CoaNamedBuildCommand(Player* bot, std::string const& ar
     if (key == "none")
     {
         sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 0);
+        sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 0);
         // A random bot goes back to its level build at once; an alt keeps the talents it has.
         if (sRandomPlayerbotMgr.IsRandomBot(bot))
             ApplyCoaTalents(bot);
@@ -227,21 +234,30 @@ std::vector<std::string> CoaNamedBuildCommand(Player* bot, std::string const& ar
         return lines;
     }
 
+    return ApplyCoaNamedBuild(bot, *found);
+}
+
+std::vector<std::string> ApplyCoaNamedBuild(Player* bot, CoaNamedBuild const& build)
+{
+    std::vector<std::string> lines;
+    uint32 const guid = bot->GetGUID().GetCounter();
     bool const randomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
     CoaRole const before = GetCoaRole(bot);
-    sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 1, found->key);
+    sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 1, build.key);
+    // Whatever was waiting for the next login is settled now.
+    sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 0);
 
     if (bot->GetLevel() < SPECIALIZATION_LEVEL)
     {
-        lines.push_back("coa build: " + Described(*found));
+        lines.push_back("coa build: " + Described(build));
         lines.push_back("coa build: kept for level " + std::to_string(SPECIALIZATION_LEVEL) + ", when the specialization opens");
         return lines;
     }
 
-    if (GetAscensionActiveSpecialization(bot) != found->specId && !SwitchAscensionSpecialization(bot, found->specId))
+    if (GetAscensionActiveSpecialization(bot) != build.specId && !SwitchAscensionSpecialization(bot, build.specId))
     {
         sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 0);
-        lines.push_back("coa build: cannot switch to " + found->specName);
+        lines.push_back("coa build: cannot switch to " + build.specName);
         return lines;
     }
 
@@ -255,10 +271,85 @@ std::vector<std::string> CoaNamedBuildCommand(Player* bot, std::string const& ar
     // Only a random bot's gear is the bot's to change: an alt keeps what its owner gave it.
     if (randomBot && GetCoaRole(bot) != before && PlayerbotFactory::MayGearItself(bot))
         PlayerbotFactory(bot, bot->GetLevel()).InitEquipment(true);
-    if (botAI)
+    if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
         botAI->ResetStrategies();
 
-    lines.push_back("coa build: " + Described(*found));
-    lines.push_back("coa build: talents " + Progress(bot, *found) + " at level " + std::to_string(uint32(bot->GetLevel())));
+    lines.push_back("coa build: " + Described(build));
+    lines.push_back("coa build: talents " + Progress(bot, build) + " at level " + std::to_string(uint32(bot->GetLevel())));
     return lines;
+}
+
+std::vector<std::string> CoaNamedBuildForOffline(uint32 guid, uint8 classId, std::string const& args)
+{
+    std::vector<std::string> lines;
+    if (!IsAscensionCustomClassId(classId))
+    {
+        lines.push_back("coa build: not a Conquest of Azeroth class");
+        return lines;
+    }
+    std::string const key = Normalized(args);
+    if (key == "none")
+    {
+        // The level build is what the login brings a random bot to anyway.
+        sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 0);
+        sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 0);
+        lines.push_back("coa build: none (level build)");
+        return lines;
+    }
+
+    std::shared_ptr<Builds const> builds = AllBuilds();
+    auto const found = std::find_if(builds->begin(), builds->end(), [&key](CoaNamedBuild const& b) { return b.key == key; });
+    if (!CoaNamedBuildRules::ValidKey(key) || found == builds->end())
+    {
+        lines.push_back("coa build: no build called '" + key + "'");
+        return lines;
+    }
+    if (found->classId != classId)
+    {
+        char const* other = CoaClassName(found->classId);
+        char const* className = CoaClassName(classId);
+        lines.push_back("coa build: " + key + " is a " + (other ? other : "another class's") + " build, not a " +
+                        (className ? className : "build of this class"));
+        return lines;
+    }
+
+    sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 1, found->key);
+    sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 1);
+    lines.push_back("coa build: " + Described(*found));
+    lines.push_back("coa build: kept for next login");
+    return lines;
+}
+
+void ApplyPendingCoaNamedBuild(Player* bot)
+{
+    if (!bot)
+        return;
+    uint32 const guid = bot->GetGUID().GetCounter();
+    if (!sRandomPlayerbotMgr.GetValue(guid, PENDING_KEY))
+        return;
+
+    std::string const key = ChosenKey(bot);
+    std::shared_ptr<Builds const> builds = AllBuilds();
+    auto const found = std::find_if(builds->begin(), builds->end(), [&key](CoaNamedBuild const& b) { return b.key == key; });
+    bool const known = !key.empty() && found != builds->end();
+    switch (CoaNamedBuildRules::PendingBuildAtLogin(known, known && found->classId == bot->getClass(), bot->GetLevel(),
+                                                    SPECIALIZATION_LEVEL))
+    {
+        case CoaNamedBuildRules::PendingAtLogin::Drop:
+            sRandomPlayerbotMgr.SetPermanentValue(guid, CHOICE_KEY, 0);
+            sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 0);
+            LOG_INFO("playerbots", "coa build: {} logged in with the build '{}' pending, which is gone or of another "
+                     "class: dropped", bot->GetName(), key);
+            return;
+        case CoaNamedBuildRules::PendingAtLogin::WaitForLevel:
+            sRandomPlayerbotMgr.SetPermanentValue(guid, PENDING_KEY, 0);
+            return;
+        case CoaNamedBuildRules::PendingAtLogin::Apply:
+        {
+            std::vector<std::string> const lines = ApplyCoaNamedBuild(bot, *found);
+            LOG_INFO("playerbots", "coa build: {} took its pending build at login: {}", bot->GetName(),
+                     lines.empty() ? key : lines.back());
+            return;
+        }
+    }
 }

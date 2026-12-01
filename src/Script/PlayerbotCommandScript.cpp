@@ -5,6 +5,7 @@
  */
 
 #include "BattleGroundTactics.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CoaNamedBuilds.h"
 #include "ObjectAccessor.h"
@@ -18,6 +19,7 @@
 #include "GroupMgr.h"
 #include "GuildTaskMgr.h"
 #include "PerfMonitor.h"
+#include "PlayerbotAIConfig.h"
 #include "PlayerbotFactory.h"
 #include "PlayerbotMgr.h"
 #include "Playerbots.h"
@@ -100,7 +102,7 @@ public:
     // .playerbots coa build [<key>|none|reload] : game masters only, the named builds of the selected bot's class and
     // the one it has; a key gives it that build, none its level build back; reload reads playerbots_coa_named_builds
     // again. .playerbots coa build guid <guid> [<key>|none] : the same for a bot online by its guid, also from the
-    // console.
+    // console. A random bot that is offline keeps the key and takes the build at its next login.
     static bool HandleCoaRecruitCommand(ChatHandler* handler, char const* args)
     {
         Player* master = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
@@ -282,6 +284,15 @@ public:
             bot = low ? ObjectAccessor::FindPlayerByLowGUID(low) : nullptr;
             if (!bot || !GET_PLAYERBOT_AI(bot))
             {
+                // A random bot that is offline keeps a key for its next login (emeria/coa-home-server#244).
+                ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(low);
+                CharacterCacheEntry const* character = low && !bot ? sCharacterCache->GetCharacterCacheByGuid(guid) : nullptr;
+                if (character && !rest.empty() && sPlayerbotAIConfig.IsInRandomAccountList(character->AccountId))
+                {
+                    for (std::string const& line : CoaNamedBuildForOffline(low, character->Class, rest))
+                        handler->PSendSysMessage("{}: {}", character->Name, line);
+                    return;
+                }
                 handler->PSendSysMessage("No bot online with the guid {}.", low);
                 return;
             }

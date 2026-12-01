@@ -107,5 +107,13 @@ int main()
     assert(ListLine("tinker/invention/leveling", "Invention", "Leveling", "Ascension Sidekick leveling build", true) ==
            "> tinker/invention/leveling | Invention | Leveling | Ascension Sidekick leveling build");
     assert(ListLine("a/b/c", "B", "C", "D", false) == "  a/b/c | B | C | D");
+
+    // A build given while the bot was offline, at its next login (emeria/coa-home-server#244).
+    assert(PendingBuildAtLogin(true, true, 10, 10) == PendingAtLogin::Apply);
+    assert(PendingBuildAtLogin(true, true, 60, 10) == PendingAtLogin::Apply);
+    assert(PendingBuildAtLogin(true, true, 9, 10) == PendingAtLogin::WaitForLevel);
+    assert(PendingBuildAtLogin(false, true, 60, 10) == PendingAtLogin::Drop);   // the key is gone from the table
+    assert(PendingBuildAtLogin(true, false, 60, 10) == PendingAtLogin::Drop);   // another class's build
+    assert(PendingBuildAtLogin(false, false, 5, 10) == PendingAtLogin::Drop);   // dropped under level 10 as well
     return 0;
 }

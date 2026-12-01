@@ -13,6 +13,8 @@
 // module (CoaLevelBuildData.h), at every level. The choice is kept with the bot, so it is there after a restart.
 //
 //   .playerbots coa build [<key>|none|reload]   game masters, on the selected bot
+//   .playerbots coa build guid <guid> [<key>|none]   the same by guid, also from the console; an offline random
+//                                                    bot takes the build at its next login
 //   coabuild [<key>|none]                       whispered or said in the group by the bot's master
 
 #include "Define.h"
@@ -49,5 +51,17 @@ bool CoaNamedBuildRanks(Player* bot, uint32 specializationId, std::vector<std::p
 // takes that build (its specialization, its talents, and for a random bot whose role changed, its gear).
 // "none": back to the level build. Returns the lines of the answer.
 std::vector<std::string> CoaNamedBuildCommand(Player* bot, std::string const& args);
+
+// The bot takes `build`, which is of its class: the choice is kept, then its specialization and its talents follow
+// (under level 10 only the choice). Clears a build waiting for the next login. Returns the lines of the answer.
+std::vector<std::string> ApplyCoaNamedBuild(Player* bot, CoaNamedBuild const& build);
+
+// emeria/coa-home-server#244: for a random bot that is offline, by its guid and class. A key of its class is kept as
+// its build with a flag, and the bot takes it at its next login ("kept for next login"); "none" gives the level
+// build back. Returns the lines of the answer.
+std::vector<std::string> CoaNamedBuildForOffline(uint32 guid, uint8 classId, std::string const& args);
+
+// At a random bot's login: the build it was given while offline, if one waits (see CoaNamedBuildRules::PendingAtLogin).
+void ApplyPendingCoaNamedBuild(Player* bot);
 
 #endif
