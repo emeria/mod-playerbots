@@ -6,6 +6,7 @@
 
 #include "StatsWeightCalculator.h"
 #include "AiFactory.h"
+#include "CoaGearPreference.h"
 #include "CoaSpecLookup.h"
 #include "CoaSpecStatWeights.h"
 #include "CoaSpecialization.h"
@@ -142,6 +143,10 @@ float StatsWeightCalculator::CalculateItem(uint32 itemId, int32 randomPropertyId
     // Apply weapon speed governance if slot is provided and this is a weapon
     if (sPlayerbotAIConfig.preferredSpecWeapons && slot >= 0 && proto->Class == ITEM_CLASS_WEAPON)
         weight_ *= ApplyPreferredSpecWeapons(proto, slot);
+
+    // CoA: the armor and weapon type the bot's player asked for (coa-home-server#115). Gearing, equipping, loot
+    // and Need rolls all score through here, so they all follow it.
+    weight_ *= CoaGearPreference::Factor(player_, proto);
 
     return weight_;
 }

@@ -22,6 +22,7 @@
 #include "CoaLootPetAction.h"
 #include "CoaTankAction.h"
 #include "CoaMissionAction.h"
+#include "CoaGearPreferenceAction.h"
 #include "CoaWildcardAction.h"
 #include "ChatShortcutActions.h"
 #include "CheatAction.h"
@@ -147,6 +148,7 @@ public:
         creators["tank"] = &ChatActionContext::tank;
         creators["loot pet"] = &ChatActionContext::loot_pet;
         creators["wildcard"] = &ChatActionContext::wildcard;
+        creators["gear"] = &ChatActionContext::gear_preference;
         creators["spells"] = &ChatActionContext::spells;
         creators["co"] = &ChatActionContext::co;
         creators["nc"] = &ChatActionContext::nc;
@@ -292,6 +294,7 @@ private:
     static Action* tank(PlayerbotAI* botAI) { return new CoaTankAction(botAI); }
     static Action* loot_pet(PlayerbotAI* botAI) { return new CoaLootPetAction(botAI); }
     static Action* wildcard(PlayerbotAI* botAI) { return new CoaWildcardAction(botAI); }
+    static Action* gear_preference(PlayerbotAI* botAI) { return new CoaGearPreferenceAction(botAI); }
 
     static Action* equip(PlayerbotAI* botAI) { return new EquipAction(botAI); }
     static Action* unequip(PlayerbotAI* botAI) { return new UnequipAction(botAI); }

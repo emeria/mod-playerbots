@@ -114,6 +114,7 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* botAI) : Pas
     supported.push_back("tank");
     supported.push_back("loot pet");
     supported.push_back("wildcard");
+    supported.push_back("gear");
     supported.push_back("spells");
     supported.push_back("co");
     supported.push_back("nc");

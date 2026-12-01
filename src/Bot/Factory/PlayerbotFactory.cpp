@@ -15,6 +15,7 @@
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "AscensionBloodforging.h"
+#include "CoaGearPreference.h"
 #include "CoaGearRules.h"
 #include "CoaSpecLookup.h"
 #include "CoaSpecStatWeights.h"
@@ -2943,6 +2944,11 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, int32
     if (isPvp)
         calculator.SetPvpSpec(true);
 
+    // CoA: the armor and weapon type the bot's player asked for (coa-home-server#115). The calculator scores by it;
+    // here the class's own armor type gets no 3x of its own, and the search goes on until a fitting item is found.
+    CoaGearPreferenceRule::Pref const gearPref = CoaGearPreference::Get(bot);
+    bool const classArmorBonus = sPlayerbotAIConfig.preferClassArmorType && gearPref.armor == CoaGearPreferenceRule::NoPref;
+
     // Pre-select CC-break trinket for PvP specs: best available by item level
     // that the bot meets the level requirement for.
     // Humans (Every Man for Himself) and Undead (Will of the Forsaken) have a
@@ -3049,6 +3055,9 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, int32
             return false;
         };
 
+        // Candidates that fit the player's armor and weapon preference (all of them without one).
+        size_t fittingFound = 0;
+
         // After green: with a gear score limit and nothing green or better under it that the bot can wear in the
         // usual window, search the lower required levels from the top quality again before white and grey.
         auto nextSearchStep = [&]() -> bool
@@ -3142,10 +3151,13 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, int32
                                                  ? Item::GenerateItemRandomPropertyId(itemId)
                                                  : calculator.PickBestRandomPropertyId(itemId);
                         items[slot].push_back({itemId, bestRandomProp});
+                        if (CoaGearPreferenceRule::Fits(gearPref, proto->Class, int(proto->SubClass),
+                                                        proto->InventoryType))
+                            ++fittingFound;
                     }
                 }
             }
-        } while (items[slot].size() < 25 && nextSearchStep());
+        } while ((items[slot].size() < 25 || fittingFound == 0) && nextSearchStep());
 
         std::vector<std::pair<uint32, int32>>& ids = items[slot];
         if (ids.empty())
@@ -3165,7 +3177,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, int32
 
             float cur_score = calculator.CalculateItem(newItemId, newItemProp, slot);
 
-            if (cur_score > 0.0f && proto && proto->Class == ITEM_CLASS_ARMOR && sPlayerbotAIConfig.preferClassArmorType)
+            if (cur_score > 0.0f && proto && proto->Class == ITEM_CLASS_ARMOR && classArmorBonus)
             {
                 uint8 preferredArmorType = GetPreferredArmorType(bot->getClass());
                 if (preferredArmorType != 0 && proto->SubClass == preferredArmorType)
@@ -3296,7 +3308,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, int32
 
                 float cur_score = calculator.CalculateItem(newItemId, newItemProp, slot);
 
-                if (cur_score > 0.0f && proto && proto->Class == ITEM_CLASS_ARMOR && sPlayerbotAIConfig.preferClassArmorType)
+                if (cur_score > 0.0f && proto && proto->Class == ITEM_CLASS_ARMOR && classArmorBonus)
                 {
                     uint8 preferredArmorType = GetPreferredArmorType(bot->getClass());
                     if (preferredArmorType != 0 && proto->SubClass == preferredArmorType)
