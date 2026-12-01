@@ -38,6 +38,7 @@ namespace CoaWorld
         BOT_OWNER_INVASION_BASE = 100,  // + invasion index
         BOT_OWNER_RUSH = 200,
         BOT_OWNER_PVP_SKIRMISH = 300,
+        BOT_OWNER_PVP_CHEST = 310,          // the contested chest (#258)
         BOT_OWNER_PVP_DEFENCE_BASE = 400,   // + capital index
         BOT_OWNER_TRAVEL_BASE = 500,        // + route * 2 + dock
         BOT_OWNER_PVP_PACK_BASE = 700,      // + pack slot (a PvP guild's pack, #185), under 800

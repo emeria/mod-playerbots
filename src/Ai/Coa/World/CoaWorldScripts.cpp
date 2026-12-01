@@ -12,6 +12,7 @@
 void AddSC_coa_world_rush();
 void AddSC_coa_world_dungeon_sim();
 void AddSC_coa_world_pvp();
+void AddSC_coa_world_chest();
 void AddSC_coa_world_recovery();
 void AddSC_coa_world_travel();
 void AddSC_coa_world_server_first();
@@ -42,6 +43,7 @@ void AddCoaWorldScripts()
     AddSC_coa_world_rush();
     AddSC_coa_world_dungeon_sim();
     AddSC_coa_world_pvp();
+    AddSC_coa_world_chest();
     AddSC_coa_world_recovery();
     AddSC_coa_world_travel();
     AddSC_coa_world_server_first();

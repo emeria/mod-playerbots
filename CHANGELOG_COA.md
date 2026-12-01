@@ -2,6 +2,15 @@
 
 ## Unreleased (home)
 
+- **Contested chest** (emeria/coa-home-server#258): `.coaworld chest start [spot]` puts a war chest at one of five
+  spots (the four skirmish fronts and the Gurubashi Arena) and tells every player online where and when it opens.
+  After a countdown (`ContestedChest.CountdownMinutes`, 5) anyone may open it with the 8 second "Opening" cast, which
+  a hit stops. The one who opens it gets one or two rare world drops of the spot's levels (new chests 994258 to
+  994260, SQL in `data/sql/world/updates`). PvP bots of both sides head there: PvP guild packs on that continent, then
+  PvP guild members, then bots under a PvP ruleset; after a minute they try to open it too. `.coaworld chest
+  list|stop|status` answer in one line each (one per spot for `list`), for the GmPanel. A timer that starts one now
+  and then is in `ContestedChest.Auto.*`, off by default. Skirmishes borrow through the same shared function.
+
 - **A named build reaches an offline bot**: `.playerbots coa build guid <guid> <key>` on a random bot that is offline
   now answers "kept for next login" in place of "No bot online", and the bot takes the build (specialization and
   talents) when it next logs in. Under level 10 it keeps the choice for then, as the command does online. A key that
