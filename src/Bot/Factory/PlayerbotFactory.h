@@ -242,6 +242,7 @@ private:
     bool InitBlacksmithingSpecialization();
     void UpdateTradeSkills();
     void SetRandomSkill(uint16 id);
+    void DropInvalidWeaponSkills();
     void ClearSpells();
     void ClearSkills();
     void InitTalents(uint32 specNo);

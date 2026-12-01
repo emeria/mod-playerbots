@@ -202,7 +202,11 @@ public:
 
     // lighterOk: armor lighter than the class's heaviest type is fine too (self-found bots wear what they find).
     [[nodiscard]] bool CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32 level, bool lighterOk = false) const;
-    [[nodiscard]] bool CanEquipWeapon(ItemTemplate const* proto, uint8 clazz) const;
+    // With a race, the weapon's skill must also be valid for that race and class (SkillRaceClassInfo), or the
+    // core deletes the skill at login and the item can't be loaded (Thrown for CoA classes 18 and 30).
+    [[nodiscard]] bool CanEquipWeapon(ItemTemplate const* proto, uint8 clazz, uint8 race = 0) const;
+    // The weapon skill of an ITEM_SUBCLASS_WEAPON_* value, or SKILL_NONE.
+    [[nodiscard]] static uint32 WeaponSkillFor(uint32 subClass);
     [[nodiscard]] bool ShouldEquipArmorForSpec(ItemTemplate const* proto, uint8 clazz, uint8 spec) const;
     [[nodiscard]] bool ShouldEquipWeaponForSpec(ItemTemplate const* proto, uint8 clazz, uint8 spec) const;
 
