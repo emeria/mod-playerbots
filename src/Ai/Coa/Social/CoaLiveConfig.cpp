@@ -129,6 +129,8 @@ void PlayerbotAIConfig::LoadCoaLiveConfig()
     coaStartupCheckOnly = sConfigMgr->GetOption<bool>("AiPlayerbot.StartupCheckOnly", false, false) ||
                           sConfigMgr->GetOption<bool>("CoA.ValidationMode", false, false);
     coaCapsAddon = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaCaps.Addon", true);
+    coaBotMapAddon = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaBotMap.Addon", true);
+    coaBotMapZoneCounts = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaBotMap.ZoneCounts", true);
     coaPetPassiveOnStay = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaPetPassiveOnStay", true);
     coaHearthWithMaster = sConfigMgr->GetOption<bool>("AiPlayerbot.CoaHearthWithMaster", true);
     coaLiveCityPostChancePct = std::min<uint32>(sConfigMgr->GetOption<uint32>("AiPlayerbot.CoaLive.City.PostChancePct", 25), 100);

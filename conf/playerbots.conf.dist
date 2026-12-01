@@ -94,6 +94,17 @@ AiPlayerbot.StartupCheckOnly = 0
 # Default: 1 (on)
 AiPlayerbot.CoaCaps.Addon = 1
 
+# Your bots on the world map: a map addon (OpenMap) asks "SQBW\tMAP?" while its map is open, and gets where the
+# bots of your group and your alts logged in as bots are, with level, class and what they are doing. Asked, never
+# pushed; one answer per player every 2 seconds. 0: no answer, the map shows no bots.
+# Default: 1 (on)
+AiPlayerbot.CoaBotMap.Addon = 1
+
+# With the bots, how many random bots are in each zone ("SQBW\tMAP?\tZ"), counted once every 30 seconds for the
+# whole server, not per bot. 0: no counts.
+# Default: 1 (on)
+AiPlayerbot.CoaBotMap.ZoneCounts = 1
+
 # Enable randombot system
 AiPlayerbot.RandomBotAutologin = 1
 

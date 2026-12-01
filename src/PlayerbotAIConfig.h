@@ -757,6 +757,8 @@ public:
     bool coaCursedFormUpkeep;      // AiPlayerbot.CoaCursedFormUpkeep: a Bloodmage Eternal tank keeps its Cursed Form
     bool coaStartupCheckOnly = false;  // AiPlayerbot.StartupCheckOnly (or CoA.ValidationMode): load, no bot at all
     bool coaCapsAddon = true;      // AiPlayerbot.CoaCaps.Addon: the addon's "CAPS?" (is Dungeon Clear built in)
+    bool coaBotMapAddon = true;       // AiPlayerbot.CoaBotMap.Addon: the map addon's "MAP?" (your bots on the map)
+    bool coaBotMapZoneCounts = true;  // AiPlayerbot.CoaBotMap.ZoneCounts: and random bots per zone ("MAP?\tZ")
     // CoA Live 3.1.6
     bool coaPetPassiveOnStay = true;  // AiPlayerbot.CoaPetPassiveOnStay: "stay" sets the bot's pets passive
     bool coaHearthWithMaster = true;  // AiPlayerbot.CoaHearthWithMaster: the master's bots hearth with him
