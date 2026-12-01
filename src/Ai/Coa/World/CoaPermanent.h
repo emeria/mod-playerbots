@@ -40,8 +40,13 @@ struct GuildTheme
     uint32 maxLevel = 0;
     std::vector<uint8> races;  // #184: the only races the guild takes; empty: every race
     uint32 maxMembers = 0;     // #184: the guild's own size; 0: none of its own
+    std::vector<uint8> classes;  // #255: the only classes ".playerbots theme fill" picks; empty: every class
 };
 GuildTheme ThemeOf(uint32 guildId);
+// #255: keep a guild's theme or a bot's role in memory after the command that wrote its row (CoaGuildMaker).
+void SetTheme(uint32 guildId, GuildTheme const& theme);
+void SetPermanent(uint32 guidLow, CoaPermanentRules::Role role);
+
 // Whether a character of that race may be in the guild (#184). True for a guild with no theme or no race list.
 bool RaceAllowed(uint32 guildId, uint8 race);
 // The ids of the guilds with that theme.
@@ -59,6 +64,8 @@ std::string GuidList();
 bool HandlePermanentCommand(ChatHandler* handler, char const* args);
 // .playerbots theme set "<guild>" <raid|leveling|merchant|pvp> [open 0|1] [min level] [max level]
 //                 | races "<guild>" <30,31|none> | size "<guild>" <members, 0 for none>
+//                 | classes "<guild>" <1,2|none> | open "<guild>" <0|1>
+//                 | create ... | fill "<guild>" (CoaGuildMaker.h)
 //                 | clear "<guild>" | list
 bool HandleThemeCommand(ChatHandler* handler, char const* args);
 }  // namespace CoaPermanent
