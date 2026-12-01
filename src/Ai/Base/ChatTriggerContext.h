@@ -66,6 +66,7 @@ public:
         creators["tank"] = &ChatTriggerContext::tank;
         creators["loot pet"] = &ChatTriggerContext::loot_pet;
         creators["wildcard"] = &ChatTriggerContext::wildcard;
+        creators["gear"] = &ChatTriggerContext::gear_preference;
         creators["spells"] = &ChatTriggerContext::spells;
         creators["co"] = &ChatTriggerContext::co;
         creators["nc"] = &ChatTriggerContext::nc;
@@ -245,6 +246,7 @@ private:
     static Trigger* tank(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "tank"); }
     static Trigger* loot_pet(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "loot pet"); }
     static Trigger* wildcard(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "wildcard"); }
+    static Trigger* gear_preference(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "gear"); }
     static Trigger* equip(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "e"); }
     static Trigger* uneqip(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "ue"); }
     static Trigger* sell(PlayerbotAI* botAI) { return new ChatCommandTrigger(botAI, "s"); }
