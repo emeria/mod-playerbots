@@ -19,6 +19,7 @@ void AddSC_coa_world_server_first();
 void AddSC_coa_world_guilds();
 void AddSC_coa_world_density();
 void AddSC_coa_world_events();
+void AddSC_coa_world_event_schedule();
 void AddSC_coa_world_leveling();
 void AddSC_coa_world_state();
 void AddSC_coa_world_addon();
@@ -50,6 +51,7 @@ void AddCoaWorldScripts()
     AddSC_coa_world_guilds();
     AddSC_coa_world_density();
     AddSC_coa_world_events();
+    AddSC_coa_world_event_schedule();
     AddSC_coa_world_leveling();
     AddSC_coa_world_addon();
     AddSC_coa_world_bg_pace();
