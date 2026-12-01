@@ -6,6 +6,7 @@
 
 #include "LfgActions.h"
 #include "CoaLfgRules.h"
+#include "CoaWorldBots.h"
 #include "CoaWorldLfgLevelRules.h"
 #include "AiFactory.h"
 #include "ItemVisitors.h"
@@ -417,6 +418,10 @@ bool LfgJoinAction::isUseful()
         // botAI->ChangeStrategy("-lfg", BOT_STATE_NON_COMBAT);
         return false;
     }
+
+    // A PvP guild's pack leader queues its party for battlegrounds, never for a dungeon (CoaWorldPvp, #198).
+    if (CoaWorldInPvpPack(bot->GetGUID()))
+        return false;
 
     if (bot->IsBeingTeleported())
         return false;

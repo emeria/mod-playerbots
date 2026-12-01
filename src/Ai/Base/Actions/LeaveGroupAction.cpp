@@ -5,6 +5,7 @@
  */
 
 #include "LeaveGroupAction.h"
+#include "CoaWorldBots.h"
 #include "Event.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
@@ -110,6 +111,10 @@ bool LeaveFarAwayAction::isUseful()
         return false;
 
     if (!bot->GetGroup())
+        return false;
+
+    // A PvP guild's pack is one party until the pack breaks up (CoaWorldPvp, #198).
+    if (CoaWorldInPvpPack(bot->GetGUID()))
         return false;
 
     Player* groupLeader = botAI->GetGroupLeader();

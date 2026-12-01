@@ -2449,6 +2449,11 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
     if (sCoaMissionMgr.IsOnMission(bot))
         return false;
 
+    // In a PvP guild's pack (CoaWorldPvp, #198): its party, led by a random bot, is kept, and no teleport nor
+    // randomize until the pack breaks up.
+    if (CoaWorldInPvpPack(bot->GetGUID()))
+        return false;
+
     // leave group if leader is rndbot
     Group* group = bot->GetGroup();
     if (group && !group->isLFGGroup() && IsRandomBot(group->GetLeader()))

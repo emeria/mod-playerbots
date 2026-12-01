@@ -239,6 +239,31 @@ bool BGJoinAction::canJoinBg(BattlegroundQueueTypeId queueTypeId, BattlegroundBr
     if (bracket_temp != bracketId)
         return false;
 
+    // A bot leading a party queues it whole (JoinQueue, joinAsGroup), as a PvP guild's pack (#198). The core refuses
+    // the party unless every member is online and in this bracket, it fits in one side, and, for an arena, it is
+    // exactly the arena's size.
+    if (Group* group = bot->GetGroup(); group && group->IsLeader(bot->GetGUID()))
+    {
+        uint32 const size = group->GetMembersCount();
+        ArenaType const arena = ArenaType(BattlegroundMgr::BGArenaType(queueTypeId));
+        if (arena != ARENA_TYPE_NONE ? size != uint32(arena) : size > bg->GetMaxPlayersPerTeam())
+            return false;
+        // The references are the members online; the count has the others too.
+        uint32 online = 0;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member)
+                return false;
+            PvPDifficultyEntry const* memberBracket = GetBattlegroundBracketByLevel(mapId, member->GetLevel());
+            if (!memberBracket || memberBracket->GetBracketId() != bracketId)
+                return false;
+            ++online;
+        }
+        if (online != size)
+            return false;
+    }
+
     return true;
 }
 
@@ -334,8 +359,11 @@ bool BGJoinAction::shouldJoinBg(BattlegroundQueueTypeId queueTypeId, Battlegroun
     uint32 const battles = BotBattles(queueTypeId, activeBgQueue, bgInstanceCount,
                                       bgAlliancePlayerCount + bgHordePlayerCount);
 
-    bool const placeOpen = teamId == TEAM_ALLIANCE ? (bgAllianceBotCount + bgAlliancePlayerCount) < TeamSize * battles
-                                                   : (bgHordeBotCount + bgHordePlayerCount) < TeamSize * battles;
+    // A party leader queues the whole party (#198): there must be room for all of it.
+    uint32 const partySize = bot->GetGroup() ? bot->GetGroup()->GetMembersCount() : 1;
+    uint32 const taken = teamId == TEAM_ALLIANCE ? bgAllianceBotCount + bgAlliancePlayerCount
+                                                 : bgHordeBotCount + bgHordePlayerCount;
+    bool const placeOpen = CoaPvpPack::RoomFor(taken, TeamSize * battles, partySize);
     if (!placeOpen)
     {
         placeOpenSince.erase(queueTypeId);
