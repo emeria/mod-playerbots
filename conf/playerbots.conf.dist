@@ -3090,6 +3090,51 @@ AiPlayerbot.CoaWorld.WorldPvp.Packs.PerGuild = 2
 AiPlayerbot.CoaWorld.WorldPvp.Packs.Minutes = 30
 AiPlayerbot.CoaWorld.WorldPvp.BgHeadStartSeconds = 20
 
+#    AiPlayerbot.CoaWorld.ContestedChest.Enable
+#        Description: The contested chest (emeria/coa-home-server#258). A war chest appears at a spot both sides
+#                     reach (the four skirmish fronts, or the Gurubashi Arena), and every real player online is
+#                     told where and when it opens. After the countdown anyone may open it: the 8 second
+#                     "Opening" cast, stopped by a hit. Whoever opens it gets its loot, rare world drops of the
+#                     spot's levels (gameobject_loot_template 994258 to 994260). PvP bots of both sides are sent
+#                     to it as for a skirmish: the PvP guild packs on that continent first, then the members of
+#                     a PvP guild, then bots under a PvP ruleset. They go home once it is opened.
+#                     GMs: .coaworld chest list|start [spot]|stop|status (also the GmPanel's World PvP tab).
+#        Default:     1 - the commands start one
+#                     0 - off
+
+AiPlayerbot.CoaWorld.ContestedChest.Enable = 1
+
+#    AiPlayerbot.CoaWorld.ContestedChest.CountdownMinutes
+#    AiPlayerbot.CoaWorld.ContestedChest.OpenMinutes
+#    AiPlayerbot.CoaWorld.ContestedChest.BotsPerSide
+#        Description: Minutes the chest stays shut (60 at most); minutes it can then be opened before it
+#                     vanishes (1 to 120); bots sent by each side (at most 40).
+#        Default:     5, 20, 10
+
+AiPlayerbot.CoaWorld.ContestedChest.CountdownMinutes = 5
+AiPlayerbot.CoaWorld.ContestedChest.OpenMinutes = 20
+AiPlayerbot.CoaWorld.ContestedChest.BotsPerSide = 10
+
+#    AiPlayerbot.CoaWorld.ContestedChest.BotsOpen
+#    AiPlayerbot.CoaWorld.ContestedChest.BotsOpenAfterSeconds
+#        Description: The bots try to open the chest too, once the players have had BotsOpenAfterSeconds at
+#                     the open chest. 0: the bots only fight around it.
+#        Default:     1, 60
+
+AiPlayerbot.CoaWorld.ContestedChest.BotsOpen = 1
+AiPlayerbot.CoaWorld.ContestedChest.BotsOpenAfterSeconds = 60
+
+#    AiPlayerbot.CoaWorld.ContestedChest.Auto.Enable
+#    AiPlayerbot.CoaWorld.ContestedChest.Auto.IntervalMin
+#    AiPlayerbot.CoaWorld.ContestedChest.Auto.IntervalMax
+#        Description: A timer that starts a chest now and then, at the spot most real players online fit
+#                     (none when nobody fits); minutes between two, picked at random.
+#        Default:     0 (off), 120, 240
+
+AiPlayerbot.CoaWorld.ContestedChest.Auto.Enable = 0
+AiPlayerbot.CoaWorld.ContestedChest.Auto.IntervalMin = 120
+AiPlayerbot.CoaWorld.ContestedChest.Auto.IntervalMax = 240
+
 #    AiPlayerbot.CoaWorld.Recovery.Enable
 #        Description: Random bots that got stuck find their way again. Standing still while on their
 #                     way somewhere, going round in circles, or dying over and over: the first time

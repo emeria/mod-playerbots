@@ -30,7 +30,7 @@
  * Config: AiPlayerbot.CoaWorld.WorldPvp.*, off by default.
  */
 
-#include "CoaWorldBots.h"
+#include "CoaWorldPvp.h"
 
 #include "CoaPermanent.h"
 #include "CoaPvpPackRules.h"
@@ -292,7 +292,6 @@ namespace
             _skirmishTimer = int64(std::max<uint32>(1, settings.skirmishDuration)) * MINUTE_MS;
 
             uint32 got = 0;
-            RefreshPvpGuilds();
             for (TeamId team : { TEAM_ALLIANCE, TEAM_HORDE })
             {
                 BorrowRequest request;
@@ -305,20 +304,7 @@ namespace
                 request.count = settings.skirmishBotsPerSide;
                 request.nearRadius = 400.0f;
                 request.teleport = true;
-                // #185: the members of a PvP guild first, then anyone under a PvP ruleset for the places left.
-                uint32 fromGuilds = 0;
-                if (!g_pvpGuilds.empty())
-                {
-                    request.filter = &PvpGuildFighter;
-                    fromGuilds = BorrowBots(BOT_OWNER_PVP_SKIRMISH, request);
-                }
-                got += fromGuilds;
-                if (fromGuilds < settings.skirmishBotsPerSide)
-                {
-                    request.count = settings.skirmishBotsPerSide - fromGuilds;
-                    request.filter = &HasPvpRuleset;
-                    got += BorrowBots(BOT_OWNER_PVP_SKIRMISH, request);
-                }
+                got += BorrowPvpFighters(BOT_OWNER_PVP_SKIRMISH, request);
             }
 
             if (got)
@@ -370,6 +356,34 @@ namespace
             if (!settings.enabled)
                 out += " (switched off)";
             return out;
+        }
+
+        // #258: the packs of the levels wanted on that map head for goal; their leader goes, the others follow it.
+        uint32 SendPacksTo(uint32 mapId, Position const& goal, uint32 minLevel, uint32 maxLevel)
+        {
+            uint32 sent = 0;
+            WorldPosition const worldGoal(mapId, goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
+            for (Pack& pack : _packs)
+            {
+                std::vector<Player*> const members = Borrowed(pack.owner);
+                if (members.empty() || InBattle(Connected(pack.owner)))
+                    continue;
+                Player* leader = members.front();
+                if (Group* const party = leader->GetGroup())
+                    for (Player* bot : members)
+                        if (bot->GetGUID() == party->GetLeaderGUID())
+                            leader = bot;
+                if (leader->GetMapId() != mapId || leader->GetLevel() < minLevel || leader->GetLevel() > maxLevel)
+                    continue;
+                PlayerbotAI* leaderAI = GET_PLAYERBOT_AI(leader);
+                if (!leaderAI)
+                    continue;
+                leaderAI->rpgInfo.ChangeToGoGrind(worldGoal);
+                pack.mapId = mapId;
+                pack.goal = goal;
+                ++sent;
+            }
+            return sent;
         }
 
     private:
@@ -849,6 +863,34 @@ namespace
         settings.packs = CoaPvpPack::ParsePacks(sConfigMgr->GetOption<std::string>(key("Packs.Guilds"), "", false));
         settings.packsPerGuild = std::min<uint32>(10, sConfigMgr->GetOption<uint32>(key("Packs.PerGuild"), 2, false));
         settings.packMinutes = sConfigMgr->GetOption<uint32>(key("Packs.Minutes"), 30, false);
+    }
+}
+
+namespace CoaWorld
+{
+    uint32 BorrowPvpFighters(uint32 owner, BorrowRequest request)
+    {
+        // #185: the members of a PvP guild first, then anyone under a PvP ruleset for the places left.
+        uint32 const wanted = request.count;
+        uint32 got = 0;
+        RefreshPvpGuilds();
+        if (!g_pvpGuilds.empty())
+        {
+            request.filter = &PvpGuildFighter;
+            got = BorrowBots(owner, request);
+        }
+        if (got < wanted)
+        {
+            request.count = wanted - got;
+            request.filter = &HasPvpRuleset;
+            got += BorrowBots(owner, request);
+        }
+        return got;
+    }
+
+    uint32 SendPvpPacksTo(uint32 mapId, Position const& goal, uint32 minLevel, uint32 maxLevel)
+    {
+        return Pvp().SendPacksTo(mapId, goal, minLevel, maxLevel);
     }
 }
 
